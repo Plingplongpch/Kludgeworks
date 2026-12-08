@@ -7,6 +7,8 @@
 html,body{height:100%}
 body{background:var(--bg);color:var(--fg);font:14px/1.4 var(--f);overflow:hidden}
 #app{height:100%;display:grid;grid-template:auto 1fr/176px minmax(0,1fr) 232px;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+#menu{position:fixed;inset:0;z-index:10;overflow:auto;background:var(--bg);padding:32px 16px}#menu[hidden]{display:none}#menu h1{color:var(--fg);text-transform:none;letter-spacing:0}#menu>div{max-width:440px;margin:auto}
+#list{list-style:none;padding:0}#list button{display:flex;justify-content:space-between;width:100%;margin-bottom:4px;padding:8px 12px;text-align:left}#list button:disabled{opacity:.4;cursor:default}
 header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--line)}
 h1{font:700 21px var(--d);text-transform:uppercase;letter-spacing:.06em;margin:0;color:var(--hi)}
 #brief{flex:1 1 220px;min-width:0;color:var(--mute)}#brief b{color:var(--fg)}
@@ -51,7 +53,8 @@ p{margin:0 0 10px}.mute{color:var(--mute)}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@600;700&display=swap">
 <div id="app">
-<header><h1>Kludgeworks</h1><select id="level" aria-label="Level"></select>
+<div id="menu"><div><h1>Kludgeworks</h1><ol id="list"></ol></div></div>
+<header><button id="open">Levels</button><strong id="lname"></strong>
 <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
 <button id="snap" aria-pressed="true" title="Snap to 0.1 m and 15°">Snap</button>
 <button id="ex">Load example</button><button id="clear">Clear</button>
@@ -147,10 +150,10 @@ function jointCost(j,get){if(j.type==='wire'){const A=get(j.a),B=get(j.b);return
  return Math.round(c)}
 function machineCost(m){const by=new Map(m.parts.map(p=>[p.id,p]));let c=0;for(const p of m.parts)c+=partCost(p);
  for(const j of m.joints)if(by.has(j.a)&&by.has(j.b))c+=jointCost(j,id=>by.get(id));return c}
-function jointStrength(j){if(j.type==='piston')return(j.force||5000)*2.5;if(j.type==='spring'||j.type==='wire')return Infinity;return GRADES[j.type].str[(j.g||2)-1]}
+function jointStrength(j){if(j.type==='piston'||j.type==='spring'||j.type==='wire')return Infinity;return GRADES[j.type].str[(j.g||2)-1]}
 function partLimit(p){const m=MAT[p.mat];let l=m.s;
  if(p.type==='seat')return 8000;if(p.type==='balloon')return 2200;if(isProp(p))return 3000;if(p.type==='wing')return 4000;if(p.type==='magnet')return 20000;
- if(p.type==='motor'||p.type==='servo')return 30000;if(p.type==='rocket')return 25000;
+ if(p.type==='motor'||p.type==='servo')return 30000;if(p.type==='rocket')return 6000;
  if(p.r)return l*p.r/.45;return l*clamp(Math.min(p.w,p.h)/.3,.4,3)}
 
 // motors cannot be infinite: torque and speed are capped, and so is their product (power)
@@ -233,10 +236,16 @@ class World{
      const[R,S]=prio(A.part)>=prio(B.part)?[A,B]:[B,A];if(!mountOf.has(R.id))mountOf.set(R.id,S.body);if(!mountOf.has(S.id))mountOf.set(S.id,R.body)}
    }else if(['rope','rod','piston','spring'].includes(j.type)){
     const L=Math.max(.15,Math.hypot(wb[0]-wa[0],wb[1]-wa[1])),o={...base,la:local(A.body,wa),lb:local(B.body,wb),len:L,p:0,out:j.fwd||'KeyW',inn:j.rev||'KeyS',speed:j.speed??1};
-    if(j.type==='rope'){o.len=L*(j.slack||1);if(j.winch){o.winch=1;o.min=o.len*.25;o.max=o.len*1.5}}
-    if(j.type==='piston'){o.min=L*(j.min??1);o.max=L*(j.max??1.8);o.force=j.force??5000}
+    if(j.type==='rope'){o.len=L*(j.slack||1);if(j.winch){o.winch=1;o.min=o.len*.25;o.ext=o.len*1.5}}
+    if(j.type==='piston'){o.min=L*(j.min??1);o.ext=L*(j.max??1.8);o.force=j.force??5000}
     if(j.type==='spring'){o.k=j.k??3000;o.c=j.c??80}
     this.dj.push(o)}}
+  const rams=m.joints.filter(j=>j.type==='piston'),ends=new Set();
+  for(const j of rams){const A=this.partShape.get(j.a),B=this.partShape.get(j.b);if(!A||!B||A===B)continue;ends.add(A).add(B);
+   if(!j.rigid||m.joints.some(o=>o.type==='slide'&&[o.a,o.b].includes(j.a)&&[o.a,o.b].includes(j.b)))continue;
+   const wa=toWorld(A.part,j.la),wb=toWorld(B.part,j.lb);
+   this.pj.push({src:j.id,type:'slide',hold:1,sa:A,sb:B,A:A.body,B:B.body,la:local(A.body,wb),lb:local(B.body,wb),lock:B.body.a-A.body.a,axis:Math.atan2(wb[1]-wa[1],wb[0]-wa[0])-A.body.a,px:0,py:0,pa:0,pl:0,pp:0,fs:0,stress:0,ratio:0,over:0,max:Infinity})}
+  for(const o of[...this.pj,...this.dj])if(ends.has(o.sa)||ends.has(o.sb))o.max*=3;
   this.rejoin();
   for(const p of parts){const s=this.partShape.get(p.id);
    if(p.type==='motor'||p.type==='servo')limitMotor(p);
@@ -290,8 +299,9 @@ class World{
    if(p.type==='servo'){const rg=(p.range||120)*PI/180;if(wd)m.tgt+=clamp((pw?rg:0)-m.tgt,-p.speed*h,p.speed*h);else m.tgt=clamp(m.tgt+d*p.speed*h,-rg,rg);m.target=clamp((m.tgt-m.rel)*10,-p.speed*1.5,p.speed*1.5)}
    else m.target=wd?(pw?p.speed*(p.auto||1):0):p.speed*(p.auto?p.auto:d)}
   for(const q of this.dj){const d=(down(q.out)?1:0)-(down(q.inn)?1:0);
-   if(q.type==='piston')q.len=clamp(q.len+d*q.speed*h,q.min,q.max);
-   if(q.type==='rope'&&q.winch)q.len=clamp(q.len+d*q.speed*h,q.min,q.max)}
+   if(q.type==='piston')q.lim=q.force*(d?2:4);
+   if(q.type==='piston')q.len=clamp(q.len+d*q.speed*h,q.min,q.ext);
+   if(q.type==='rope'&&q.winch)q.len=clamp(q.len+d*q.speed*h,q.min,q.ext)}
  }
  updateMagnets(){
   for(const g of this.magnets){const on=this.wired.has(g.s.id)?this.powered.has(g.s.id):!!this.keys['M'+g.s.id];
@@ -374,13 +384,15 @@ class World{
   this.gears=this.gears.filter(g=>![g.a,g.b].some(e=>e.s===s||e.b===b||e.m===b));
   this.motors=this.motors.filter(m=>m.s!==s&&m.mount!==b);this.props=this.props.filter(p=>p.s!==s);this.rockets=this.rockets.filter(r=>r.s!==s);this.magnets=this.magnets.filter(g=>g.s!==s);
   for(const g of this.magnets)if(g.held&&g.held.B===b)g.held=null;
-  this.rejoin();this.broken++;if(s.part.type==='cargo')this.lost='The fragile crate shattered!';this.events.push({k:'break',x:s.x,y:s.y,what:s.part.type==='cargo'?'Fragile crate':(DEF[s.part.type]?DEF[s.part.type].name:'Part')});
+  this.rejoin();this.broken++;
+  if(s.part.type==='rocket'){for(const o of this.bodies){const dx=o.x-s.x,dy=o.y-s.y,d=Math.hypot(dx,dy);if(o.im&&d<3){const k=9*(1-d/3)/(d||1);o.vx+=dx*k;o.vy+=dy*k-2*(1-d/3)}}this.events.push({k:'break',x:s.x,y:s.y,what:'Rocket fuel'})}if(s.part.type==='cargo')this.lost='The fragile crate shattered!';this.events.push({k:'break',x:s.x,y:s.y,what:s.part.type==='cargo'?'Fragile crate':(DEF[s.part.type]?DEF[s.part.type].name:'Part')});
   if(s===this.driver)this.lost='The Driver was crushed.'}
  inZone(s,z){return s.x>=z[0]&&s.x<=z[0]+z[2]&&s.y>=z[1]&&s.y<=z[1]+z[3]}
  check(){const L=this.level;if(this.won||this.lost)return;
   if(this.driver&&this.driver.y>25){this.lost='The Driver fell out of the world.';return}
   if(!L.goal&&!L.cargoGoal)return;
-  let ok=true;if(L.goal)ok=this.shapes.includes(this.driver)&&this.inZone(this.driver,L.goal);
+  this.got??=new Set();const D=this.driver;(L.flags||[]).forEach(([x,y],i)=>{if(this.shapes.includes(D)&&Math.hypot(D.x-x,D.y-y)<1.3)this.got.add(i)});
+  let ok=this.got.size===(L.flags||[]).length;if(L.goal)ok=ok&&this.shapes.includes(this.driver)&&this.inZone(this.driver,L.goal);
   if(L.cargoGoal)ok=ok&&this.cargo.every(c=>this.inZone(c.shapes[0],L.cargoGoal));
   this.hold=ok?this.hold+DT:0;if(this.hold>.5)this.won=true}
 }
@@ -410,7 +422,7 @@ function prepDist(q,h){arms(q);const A=q.A,B=q.B,dx=B.x+q.rbx-A.x-q.rax,dy=B.y+q
  const a=q.rax*q.ny-q.ray*q.nx,b=q.rbx*q.ny-q.rby*q.nx,k=A.im+B.im+A.ii*a*a+B.ii*b*b;q.m=k?1/k:0}
 function solveDist(q,h){const rope=q.type==='rope',rod=q.type==='rod';if(rope&&q.d<q.len){q.p=0;return}
  const C=q.d-q.len,bias=clamp(C*.2/h,-3,3);let d=-(relVel(q,q.nx,q.ny)+bias)*q.m;const o=q.p;
- const lo=rope?-1e9:rod?-1e9:-q.force*h,hi=rope?0:rod?1e9:q.force*h;q.p=clamp(o+d,lo,hi);d=q.p-o;impulse(q,q.nx*d,q.ny*d)}
+ const lo=rope?-1e9:rod?-1e9:-(q.lim||q.force)*h,hi=rope?0:rod?1e9:(q.lim||q.force)*h;q.p=clamp(o+d,lo,hi);d=q.p-o;impulse(q,q.nx*d,q.ny*d)}
 // rotation link: (relative spin of b) = ratio * (relative spin of a)
 function solveGear(g){const terms=new Map();let cdot=0;
  const add=(end,c)=>{if(end.prop){const q=end.prop;terms.set(q,(terms.get(q)||0)+c)}else{terms.set(end.b,(terms.get(end.b)||0)+c);terms.set(end.m,(terms.get(end.m)||0)-c)}};
@@ -470,6 +482,16 @@ const LEVELS=[
   build:[-1,-3,7,4],terrain:[box(-8,-2,-.5,6),box(-2,34,4,6),box(34,40,-.5,6),...[8,15,22].map(x=>[[x,4],[x+2,1.5],[x+4,4]]),box(-9,-8,-8,6),box(40,41,-8,6)],water:[[-2,34,0,4]],goal:[28,-3,5,5]},
  {id:'spires',name:'Over the spires',env:'Air',brief:'Fly over the spires and reach the high ledge.',tip:'Climb first, then push forward.',budget:1150,
   build:[-4,-4.5,8,4.5],terrain:[box(-8,32,0,4),[[8,0],[9.5,-4],[11,0]],[[14,0],[15.5,-5],[17,0]],box(22,30,-7,-6.4),box(-9,-8,-20,4),box(32,33,-20,4)],goal:[22,-10,8,3]},
+ {id:'errand',name:'Periscope run',env:'Land',brief:'The flags hang high, the tunnels are low and there is a trench. Raise the Driver for each flag, then fold down again.',tip:'Mount the Driver on a platform on top of a Piston (Rigid guide on, Longest about 3.5).',budget:900,
+  build:[-4,-4.5,8,4.5],terrain:[box(-12,10,0,5),box(10,11,3,5),box(11,46,0,5),box(15,23,-8,-2.7),box(31,36,-8,-2.7),box(-13,-12,-9,5),box(46,47,-9,5)],flags:[[-8,-4.2],[27,-4.2]],goal:[39,-3,4,3]},
+ {id:'bowl',name:'Heavy lifting',env:'Stress',ban:LAND,brief:'Shove the crate into the pit, and collect both high flags without falling in after it.',tip:'You need a pushing face, a long reach upward and a way to back out.',budget:950,
+  build:[-4,-4.5,8,4.5],terrain:[box(-8,20,0,5),dome(9,2.5,.6),[[20,0],[22,1.6],[20,1.6]],box(20,27,1.6,5),box(27,34,0,5),box(-9,-8,-9,5),box(34,35,-9,5)],flags:[[-6,-4.2],[9,-4.8]],cargo:[{x:15,y:-.4,w:.8,h:.8}],cargoGoal:[20,-.4,7,2]},
+ {id:'gauntlet',name:'Squeeze and stretch',env:'Cave',brief:'Low crawls, two trenches, rubble and flags high up in the shafts between them.',tip:'Long wheelbase, grip wheels and a folding lift.',budget:1000,
+  build:[-4,-4.5,8,4.5],terrain:[box(-8,16,0,5),box(16,17,3,5),box(17,34,0,5),box(34,35,3,5),box(35,52,0,5),box(7,12,-9,-2.7),box(22,29,-9,-2.7),box(40,43,-9,-2.7),dome(25,1.5,.35),box(-9,-8,-9,5),box(52,53,-9,5)],flags:[[14,-4.2],[32,-4.2],[38,-4.2]],goal:[46,-3,4,3]},
+ {id:'harbour',name:'Dive and reach',env:'Water',brief:'Dive under the sea wall for the sunken flag, surface, and raise the Driver to the flag on the lighthouse line.',tip:'Foam to float, a downward Water screw to dive, a second screw to travel, and a Piston lift.',budget:1200,
+  build:[-1,-3,7,4],terrain:[box(-8,-2,-.5,10),box(-2,38,8,10),box(38,44,-.5,10),box(13,15,-9,2.5),box(-9,-8,-10,10),box(44,45,-10,10)],water:[[-2,38,0,8]],flags:[[19,5],[27,-3.8]],goal:[32,-3,5,5]},
+ {id:'rings',name:'Air freight',env:'Air',brief:'Pick up the crate, thread the needle between the pillars, grab both flags and set the crate down on the high ledge.',tip:'Balloons for lift, props both ways, and a Magnet underneath. Slim craft only.',budget:1700,
+  build:[-4,-4.5,8,4.5],terrain:[box(-8,40,0,4),box(15,17,-24,-10),box(15,17,-4,0),box(29,37,-7,-6.4),box(-9,-8,-24,4),box(40,41,-24,4)],flags:[[9,-10],[23,-5]],cargo:[{x:11,y:-.35,w:.7,h:.7}],cargoGoal:[29,-9,8,2.6]},
  {id:'sandbox',name:'Sandbox',env:'Free',brief:'No goal and no budget. A big world with a lake, hills, stairs, a floating island and crates.',tip:'Try wiring: a Battery, a Switch and a motor joined with the Wire tool. Or build a crane with a Servo, a Winch rope and a Magnet.',budget:null,
   build:[-12,-12,24,12],terrain:[box(-40,20,0,8),box(20,50,3,8),box(50,130,0,8),box(-41,-40,-30,8),box(130,131,-30,8),
    [[-32,0],[-25,-3],[-25,0]],[[-25,-3],[-18,0],[-25,0]],[[24,3],[24,3],[24,3]].slice(0,0).concat([[-8,0],[-4,-1.2],[-4,0]]),[[16,0],[20,3],[20,0]].slice(0,0).concat([[14,0],[18,-.8],[18,0]]),
@@ -484,6 +506,11 @@ function Maker(){const m={parts:[],joints:[]};let n=0;
  const both=(a,b)=>{const hit=[],e=b.r||Math.hypot(b.w,b.h)/2;for(let x=b.x-e;x<=b.x+e;x+=.025)for(let y=b.y-e;y<=b.y+e;y+=.025)if(contains(a,[x,y],.005)&&contains(b,[x,y],.005))hit.push([x,y]);
   if(!hit.length)throw new Error('parts do not overlap: '+a.type+' '+b.type);return[hit.reduce((s,p)=>s+p[0],0)/hit.length,hit.reduce((s,p)=>s+p[1],0)/hit.length]};
  return{m,P,J,weld:(a,b,o)=>{const w=both(a,b);J('weld',a,b,w,w,o)},pin:(r,s,o)=>J('pin',r,s,[r.x,r.y],null,o),link:(a,b,ratio=1,o={})=>J('link',a,b,[a.x,a.y],[b.x,b.y],{ratio,...o})}}
+// car with the Driver on a telescopic piston lift
+function lifter(){const k=car({half:1.8,torque:700,speed:8,ratio:.65}),s=k.m.parts.find(p=>p.type==='seat');
+ s.x=-.4;s.y=-1.75;k.m.joints=k.m.joints.filter(j=>j.a!==s.id&&j.b!==s.id);
+ const mid=k.P('wheel',-.5,-.5),mo=k.m.parts.find(p=>p.type==='motor');k.J('pin',mid,k.c,[-.5,-.5]);k.J('link',mo,mid,[mo.x,mo.y],[-.5,-.5],{ratio:.65});
+ const t=k.P('beam',-.4,-1.3,{w:1,h:.22});k.weld(t,s);k.J('piston',k.c,t,[-.4,-.6],[-.4,-1.3],{fwd:'KeyW',rev:'KeyS',min:1,max:3.8,speed:1.2,force:5000,rigid:true});return k.m}
 function car(o={}){const k=Maker(),{P,pin,weld,link}=k,half=o.half||1.4;
  const c=P('beam',0,-.6,{w:half*2+.4}),s=P('seat',-.4,-1.0),w1=P('wheel',-half,-.5),w2=P('wheel',half,-.5),mo=P('motor',.4,-.65,{speed:o.speed||9,torque:o.torque||350});
  weld(c,s);pin(w1,c);pin(w2,c);pin(mo,c);link(mo,w1,o.ratio||1,{g:o.lg||2});link(mo,w2,o.ratio||1,{g:o.lg||2});
@@ -512,21 +539,23 @@ function example(id){
   const mu=P('motor',.7,-.65,{torque:400,speed:14,fwd:'KeyW',rev:'KeyS'});pin(mu,c);
   const up=P('prop',0,-.42,{a:-Math.PI/2,h:1,w:.2,power:.5});weld(c,up);link(mu,up);return k.m}
  if(id==='highrescue'){const k=Maker(),{P,weld,pin,link}=k;
-  const frame=P('beam',0,-.55,{w:2.8,h:.3,mat:'wood'}),seat=P('seat',0,-1.0),motor=P('motor',-.8,-.55,{torque:420,speed:16}),prop=P('prop',-1.65,-.55,{a:0,h:1.1,w:.25,power:1.1});
+  const frame=P('beam',0,-.55,{w:2.8,h:.3,mat:'wood'}),seat=P('seat',0,-1.0),motor=P('motor',-.8,-.55,{torque:420,speed:16}),prop=P('prop',-1.48,-.55,{a:0,h:1.1,w:.25,power:1.1});
   weld(frame,seat);pin(motor,frame);weld(frame,prop);link(motor,prop);
-  for(const x of [-.9,.9]){const mast=P('beam',x,-1.9,{w:.16,h:2.2,mat:'foam'}),balloon=P('balloon',x,-3.15,{lift:560});weld(frame,mast);weld(mast,balloon)}
-  const stabilizer=P('beam',0,.35,{w:1.8,h:.18,mat:'steel'});weld(frame,stabilizer);return k.m}
+  for(const x of [-.9,.9]){const mast=P('beam',x,-1.75,{w:.16,h:2.2,mat:'foam'}),balloon=P('balloon',x,-3.15,{lift:560});weld(frame,mast);weld(mast,balloon)}
+  const stabilizer=P('beam',0,-.35,{w:1.8,h:.18,mat:'steel'});weld(frame,stabilizer);return k.m}
  if(id==='stairs')return car({half:1.35,torque:650,speed:7,ratio:.55}).m;
- if(id==='longbridge'){const k=car({half:3,torque:600,speed:8,ratio:.65});const b=k.P('beam',0,-1.1,{w:7,h:.22,mat:'steel'});k.weld(k.c,b,{g:3});return k.m}
+ if(id==='longbridge'){const k=car({half:3,torque:600,speed:8,ratio:.65});const b=k.P('beam',0,-.8,{w:7,h:.22,mat:'steel'});k.weld(k.c,b,{g:3});return k.m}
  if(id==='cargo3')return example('haul');
  if(id==='domes')return car({torque:600}).m;
  if(id==='tunnel')return car().m;
  if(id==='mesa')return car({torque:600,speed:9,ratio:.6}).m;
  if(id==='moon')return car({speed:14,torque:420}).m;
  if(id==='reef')return example('sea');
+ if(id==='rings')return null;
  if(id==='spires')return example('sky');
+ if(id==='errand'||id==='gauntlet'||id==='bowl')return lifter();
   if(id==='ferry2'){const k=Maker(),{P,weld,pin,link}=k;
-   const hull=P('beam',1.8,-.4,{w:3.2,h:.7,mat:'foam'}),seat=P('seat',1.8,-1.0),ballast=P('beam',1.8,.18,{w:1.5,h:.35,mat:'steel'}),motor=P('motor',.25,-.4,{torque:380,speed:14}),stem=P('beam',-.15,.05,{w:.2,h:.8,mat:'wood'}),prop=P('prop',-.15,.48,{h:.8,power:1.2});
+   const hull=P('beam',1.8,-.4,{w:3.2,h:.7,mat:'foam'}),seat=P('seat',1.8,-1.0),ballast=P('beam',1.8,.1,{w:1.5,h:.35,mat:'steel'}),motor=P('motor',.25,-.4,{torque:380,speed:14}),stem=P('beam',.28,.05,{w:.2,h:.8,mat:'wood'}),prop=P('prop',.28,.48,{h:.8,power:1.2});
    weld(hull,seat);weld(hull,ballast);pin(motor,hull);weld(hull,stem);weld(stem,prop);link(motor,prop);return k.m}
 }
 const LIFT=640,LIFT_CLIFF=520;
@@ -536,7 +565,7 @@ const store={get(k){try{return JSON.parse(localStorage.getItem('kw_'+k))}catch(e
 let li=0,level,machine,world=null,sel=[],selJ=null,tool='select',place=null,pending=null,drag=null,snap=true,undoS=[],redoS=[],mouse=[0,0],clipb=[],cam={x:0,y:-2,z:60},buildCam,acc=0,last=0,toastT,uid=1;
 const done=store.get('done')||{},best=store.get('best')||{};let fx=[],lostShown=false;
 const TOOLS=[['select','Move','V'],['box','Box select','Z'],['rotate','Rotate','R'],['size','Resize','S'],['erase','Delete','X'],['weld','Weld','F'],['latch','Latch','Q'],['pin','Pin axle','P'],['slide','Slider','H'],['link','Rot. link','L'],['rod','Rod','B'],['spring','Spring','G'],['piston','Piston','I'],['rope','Rope','O'],['wire','Wire','W']];
-const HELP={latch:'Click where two parts overlap. It holds like a weld until you press its release key (Q by default).',wire:'Click one electric part, then another. Power flows from a Battery through closed Switches, Buttons, Timers, Breakers, Delays and sensors to motors, servos, rockets, magnets and lamps. Wired parts ignore their keys.',box:'Hold left click and drag to draw a box. Everything inside is selected. Shift adds to the selection. A plain click selects one part.',select:'Drag parts to move. Drag empty space to pan, Shift-drag to box select. Double-click selects everything connected.',rotate:'Drag around the selection to rotate it.',size:'Drag a part to resize it.',erase:'Click a part or joint to delete it.',weld:'Click where two parts overlap to fix them rigidly. Heavier grades cost more and hold more.',pin:'Click where two parts overlap to make a free axle. Wheels, motors and servos need one. You can limit its swing in its settings.',link:'Click one rotating part, then another. They turn together, like a belt. Rotating parts are pinned motors, wheels, rollers, pinned beams, and propellers.',piston:'Click a point on one part, then on another. Its keys push it out and pull it in.',rope:'Click a point on one part, then on another. Only pulls. Tick Winch in its settings to reel it with keys.',rod:'Click a point on one part, then on another. A rigid bar of fixed length that pushes and pulls. Good for cranks and linkages.',spring:'Click a point on one part, then on another. Springs push apart when squeezed and pull together when stretched.',slide:'Click where two parts overlap. The second part can only slide along the first part\'s length. Set the axis in its settings.'};
+const HELP={wire:'Click one electric part, then another. Power flows from a Battery through closed Switches, Buttons, Timers, Breakers, Delays and sensors to motors, servos, rockets, magnets and lamps. Wired parts ignore their keys.',select:'Drag parts to move. Drag empty space to pan, Shift-drag to box select. Double-click selects everything connected.',weld:'Click where two parts overlap to fix them rigidly. Heavier grades cost more and hold more.',pin:'Click where two parts overlap to make a free axle. Wheels, motors and servos need one. You can limit its swing in its settings.',link:'Click one rotating part, then another. They turn together, like a belt. Rotating parts are pinned motors, wheels, rollers, pinned beams, and propellers.',piston:'Click a point on one part, then on another. Its keys push it out and pull it in.',rope:'Click a point on one part, then on another. Only pulls. Tick Winch in its settings to reel it with keys.',rod:'Click a point on one part, then on another. A rigid bar of fixed length that pushes and pulls. Good for cranks and linkages.',spring:'Click a point on one part, then on another. Springs push apart when squeezed and pull together when stretched.',slide:'Click where two parts overlap. The second part can only slide along the first part\'s length. Set the axis in its settings.'};
 const KEYNAME=c=>c.replace(/^Key|^Digit/,'').replace('Arrow','Arrow ');
 const q=(v,s)=>snap?Math.round(v/s)*s:v;
 const banned=t=>(level.ban||BAN[level.env]||[]).includes(t);
@@ -548,8 +577,8 @@ function commit(before){if(before===state())return;undoS.push(before);if(undoS.l
 function edit(fn){if(world)return;const b=state();fn();machine.parts.forEach(p=>{if(p.type==='motor'||p.type==='servo')limitMotor(p)});commit(b);inspector()}
 function save(){store.set('m_'+level.id,machine)}
 function restore(from,to){if(world||!from.length)return;to.push(state());machine=JSON.parse(from.pop());sel=[];selJ=null;pending=null;save();inspector()}
-function loadLevel(i){stop();li=i;level=LEVELS[i];machine=store.get('m_'+level.id)||{parts:[],joints:[]};undoS=[];redoS=[];sel=[];selJ=null;pending=null;place=null;
- $('level').value=i;$('brief').innerHTML=`<b>${level.env}:</b> ${level.brief} <span>${level.tip}</span>${(level.ban||BAN[level.env])?` <b>Not allowed:</b> ${(level.ban||BAN[level.env]).map(t=>DEF[t].name).join(', ')}.`:''}`;store.set('level',i);fit();buttons();inspector()}
+function loadLevel(i){stop();li=i;level=LEVELS[i];$('lname').textContent=`${i+1}. ${level.name}`;machine=store.get('m_'+level.id)||{parts:[],joints:[]};undoS=[];redoS=[];sel=[];selJ=null;pending=null;place=null;
+ $('brief').innerHTML=`<b>${level.env}:</b> ${level.brief} <span>${level.tip}</span>${(level.ban||BAN[level.env])?` <b>Not allowed:</b> ${(level.ban||BAN[level.env]).map(t=>DEF[t].name).join(', ')}.`:''}`;store.set('level',i);fit();buttons();inspector()}
 function fit(){resize();const b=level.build,w=cv.clientWidth,h=cv.clientHeight;cam.z=Math.max(22,Math.min(90,w/(b[2]+1),h/(b[3]+1)));cam.x=b[0]+b[2]/2;cam.y=b[1]+b[3]/2}
 function resize(){const d=devicePixelRatio||1;cv.width=cv.clientWidth*d;cv.height=cv.clientHeight*d}
 const toScreen=(x,y)=>[(x-cam.x)*cam.z+cv.clientWidth/2,(y-cam.y)*cam.z+cv.clientHeight/2];
@@ -593,7 +622,7 @@ function connect(pt){
  if(!pending){pending={p:p.id,at:tool==='link'||tool==='wire'?[p.x,p.y]:pt};return toast('Now click the second part.')}
  const a=byId(pending.p);if(!a||a===p)return toast('Pick a different second part.');
  const j={id:newId('j'),type:tool,a:a.id,b:p.id,la:toLocal(a,pending.at),lb:toLocal(p,tool==='link'||tool==='wire'?[p.x,p.y]:pt)};
- if(tool==='link')Object.assign(j,{ratio:1,g:2});if(tool==='piston')Object.assign(j,{fwd:'KeyW',rev:'KeyS',min:1,max:1.8,speed:1,force:5000});if(tool==='rope')Object.assign(j,{slack:1,g:2,fwd:'KeyW',rev:'KeyS',speed:1});if(tool==='rod')j.g=2;if(tool==='spring')Object.assign(j,{k:3000,c:80});
+ if(tool==='link')Object.assign(j,{ratio:1,g:2});if(tool==='piston')Object.assign(j,{fwd:'KeyW',rev:'KeyS',min:1,max:1.8,speed:1,force:5000,rigid:true});if(tool==='rope')Object.assign(j,{slack:1,g:2,fwd:'KeyW',rev:'KeyS',speed:1});if(tool==='rod')j.g=2;if(tool==='spring')Object.assign(j,{k:3000,c:80});
  edit(()=>{machine.joints.push(j);selJ=j;sel=[]});pending=null;$('toast').hidden=true}
 
 // pointer input
@@ -644,6 +673,7 @@ function handles(){if(sel.length<1||tool==='erase')return[];const c=centre(sel),
 // keyboard
 let capture=null;
 addEventListener('keydown',e=>{
+ if(!$('menu').hidden)return;
  if(capture){e.preventDefault();if(e.code!=='Escape')capture(e.code);capture=null;inspector();return}
  if(/INPUT|SELECT/.test(e.target.tagName))return;
  if(world){e.preventDefault();if(e.code==='Escape'||e.code==='Enter'){if(!e.repeat)stop()}else if(!e.repeat)press(e.code,true);return}
@@ -659,6 +689,7 @@ addEventListener('keydown',e=>{
  else if(c==='Delete'||c==='Backspace'){e.preventDefault();if(selJ)edit(()=>{machine.joints=machine.joints.filter(j=>j!==selJ);selJ=null});else if(sel.length)edit(()=>removeParts(sel.map(p=>p.id)))}
  else if(c==='Escape'){sel=[];selJ=null;pending=null;place=null;buttons();inspector()}
  else if(c.startsWith('Arrow')&&sel.length){e.preventDefault();const s=e.shiftKey?.5:.05,d={ArrowLeft:[-s,0],ArrowRight:[s,0],ArrowUp:[0,-s],ArrowDown:[0,s]}[c];edit(()=>{sel.forEach(p=>{p.x+=d[0];p.y+=d[1]});prune()})}
+ else if(c.startsWith('Arrow')){e.preventDefault();const s=(e.shiftKey?160:50)/cam.z;cam.x+=c==='ArrowLeft'?-s:c==='ArrowRight'?s:0;cam.y+=c==='ArrowUp'?-s:c==='ArrowDown'?s:0}
  else if((c==='KeyQ'||c==='KeyE')&&sel.length)edit(()=>{turn(sel,sel.map(p=>({...p})),centre(sel),(c==='KeyQ'?-1:1)*Math.PI/(e.shiftKey?180:12));prune()})
  else if(c==='KeyM'&&sel.length)mirror();
  else{const t=TOOLS.find(t=>'Key'+t[2]===c);if(t)setTool(t[0])}
@@ -704,33 +735,33 @@ function inspector(){updateCost();const el=$('insp');el.innerHTML='';sel=sel.map
  const pick=(label,obj,key,opts)=>{const s=document.createElement('select');s.id='f_'+key;for(const[v,t]of opts)s.add(new Option(t,v));s.value=obj[key];s.onchange=()=>edit(()=>obj[key]=isNaN(s.value)?s.value:+s.value);field(label,s)};
  const key=(label,obj,k)=>{const b=document.createElement('button');b.textContent=KEYNAME(obj[k]);b.style.width='106px';b.onclick=()=>{b.textContent='Press a key';capture=c=>{if(c!=='Enter')edit(()=>obj[k]=c)}};field(label,b)};
  const check=(label,obj,k)=>{const i=document.createElement('input');i.type='checkbox';i.id='f_'+k;i.checked=!!obj[k];i.style.cssText='width:auto;height:18px;width:18px';i.onchange=()=>edit(()=>obj[k]=i.checked);field(label,i)};
- if(selJ){const j=selJ;add('h2',j.latch?'Latch':JNAME[j.type]);if(j.latch){key('Release key',j,'key');add('p','Holds like a weld until you press the key.','mute')}
+ if(selJ){const j=selJ;add('h2',j.latch?'Latch':JNAME[j.type]);if(j.latch){key('Release key',j,'key');void 0}
   if(GRADES[j.type]){const s=document.createElement('select');s.id='f_g';GRADE_NAMES.forEach((n,i)=>s.add(new Option(`${n}  ${gradeText(j.type,i)}`,i+1)));s.value=j.g||2;s.style.width='100%';s.onchange=()=>edit(()=>j.g=+s.value);add('p','Grade','mute');el.append(s);s.style.marginBottom='10px'}
   if(j.type==='link'){num('Ratio',j,'ratio',-8,8,.25);add('p','2 turns the second part twice as fast with half the torque. Negative reverses it. The grade is the torque it can carry before it snaps.','mute')}
   if(j.type==='pin'){check('Limit swing',j,'lim');if(j.lim){j.lo??=-45;j.hi??=45;num('Min °',j,'lo',-180,0,5);num('Max °',j,'hi',0,180,5);add('p','Angles are measured from how the parts sit when you press Start.','mute')}}
   if(j.type==='slide'){num('Axis °',j,'ax',-180,180,15);add('p','0° slides along the first part\'s length, 90° across it. Add a Piston or Spring to move it.','mute')}
-  if(j.type==='spring'){num('Stiffness N/m',j,'k',200,40000,200);num('Damping',j,'c',0,1000,20);add('p','Rest length is the length when you place it.','mute')}
-  if(j.type==='piston'){key('Extend',j,'fwd');key('Retract',j,'rev');num('Shortest ×',j,'min',.3,1,.1);num('Longest ×',j,'max',1,4,.1);num('Speed m/s',j,'speed',.1,5,.1);num('Force N',j,'force',100,20000,500);add('p',`Snaps at ${Math.round(jointStrength(j))} N.`,'mute')}
+  if(j.type==='spring'){num('Stiffness N/m',j,'k',200,40000,200);num('Damping',j,'c',0,1000,20);void 0}
+  if(j.type==='piston'){check('Rigid guide',j,'rigid');add('p','On: the two parts stay straight, like a telescopic ram. Off: both ends hinge. Pistons never snap.','mute');key('Extend',j,'fwd');key('Retract',j,'rev');num('Shortest ×',j,'min',.3,1,.1);num('Longest ×',j,'max',1,4,.1);num('Speed m/s',j,'speed',.1,5,.1);num('Force N',j,'force',100,20000,500);}
   if(j.type==='rope'){num('Length ×',j,'slack',.5,3,.1);check('Winch',j,'winch');if(j.winch){key('Pay out',j,'fwd');key('Reel in',j,'rev');num('Speed m/s',j,'speed',.1,3,.1)}}
   add('p',`Cost $${jointCost(j,byId)}${jointStrength(j)<1e9?` · snaps at ${Math.round(jointStrength(j))} ${j.type==='link'?'Nm':'N'}`:''}`,'mute');
   row([['Delete',()=>edit(()=>{machine.joints=machine.joints.filter(k=>k!==j);selJ=null})]]);return}
- if(!sel.length){add('h2',place?DEF[place].name:TOOLS.find(t=>t[0]===tool)[1]);add('p',place?'Click in the build area to place it. Shift-click places several.':HELP[tool]);
-  add('h2','Shortcuts');add('p','Q / E rotate. Arrows nudge. M mirror. Ctrl+D duplicate. Ctrl+C / V copy. Del delete. Wheel or pinch zooms. Enter starts and stops.','mute');
-  add('p','Parts and joints snap when overloaded. While running, red means close to breaking. Building locks while the machine runs.','mute');return}
+ if(!sel.length){add('h2',place?DEF[place].name:TOOLS.find(t=>t[0]===tool)[1]);add('p',place?'Click in the build area to place it. Shift-click places several.':HELP[tool]||'');
+  add('h2','Shortcuts');add('p','Q / E rotate. Arrows nudge the selection, or pan when nothing is selected. M mirror. Ctrl+D duplicate. Ctrl+C / V copy. Del delete. Wheel or pinch zooms. Enter starts and stops.','mute');
+  void 0;return}
  const p=sel[0];add('h2',sel.length>1?sel.length+' parts':DEF[p.type].name);
  row([['Duplicate',()=>duplicate(sel)],['Mirror',mirror],['⟲ 15°',()=>edit(()=>{turn(sel,sel.map(p=>({...p})),centre(sel),-Math.PI/12);prune()})],['⟳ 15°',()=>edit(()=>{turn(sel,sel.map(p=>({...p})),centre(sel),Math.PI/12);prune()})],['To front',()=>order(true)],['To back',()=>order(false)],['Delete',()=>edit(()=>removeParts(sel.map(p=>p.id)))]]);
  if(sel.length>1){add('p',`Cost $${sel.reduce((s,p)=>s+partCost(p),0)}`,'mute');return}
  num('X m',p,'x',-99,99,.1);num('Y m',p,'y',-99,99,.1);num('Angle °',p,'a',-360,360,15,180/Math.PI);
  if(p.r)num('Radius m',p,'r',.12,1.5,.05);else{num('Width m',p,'w',.1,8,.1);num('Height m',p,'h',.1,6,.1)}
- if(['beam','plate','wedge','float','wheel','ball'].includes(p.type))pick('Material',p,'mat',Object.keys(MAT).filter(m=>!MAT[m].special).map(m=>[m,m[0].toUpperCase()+m.slice(1)]));
+ if(['beam','plate','wedge','triangle','hull','hexagon','arch','float','wheel','ball','tread','weight','bumper'].includes(p.type))pick('Material',p,'mat',Object.keys(MAT).map(m=>[m,m[0].toUpperCase()+m.slice(1)]));
  if(p.type==='motor'){num('Speed rad/s',p,'speed',0,24,1);num('Torque Nm',p,'torque',10,800,50);add('p','Power is capped: torque × speed can\'t exceed 6000, so fast motors get less torque.','mute');pick('Power',p,'auto',[[0,'By keys'],[1,'Always forward'],[-1,'Always back']]);key('Forward key',p,'fwd');key('Reverse key',p,'rev')}
  if(p.type==='servo'){num('Speed rad/s',p,'speed',.2,4,.2);num('Torque Nm',p,'torque',50,800,50);num('Range ±°',p,'range',10,180,10);key('Turn + key',p,'fwd');key('Turn - key',p,'rev');add('p','Holds the angle you steer it to. Weld an arm to it.','mute')}
- if(p.type==='screw')add('p','Strong in water, does nothing in air.','mute');if(isProp(p)){num('Pitch (power)',p,'power',.1,3,.1);add('p','Pushes along its arrow. Drive it with a rotation link from a motor.','mute')}
- if(p.type==='rocket'){num('Thrust N',p,'thrust',200,4000,100);key('Fire key',p,'key');add('p','Pushes along its arrow while the key is held.','mute')}
+ if(p.type==='screw')void 0;if(isProp(p)){num('Pitch (power)',p,'power',.1,3,.1);add('p','Pushes along its arrow. Drive it with a rotation link from a motor.','mute')}
+ if(p.type==='rocket'){num('Thrust N',p,'thrust',200,4000,100);key('Fire key',p,'key');void 0}
  if(p.type==='balloon')num('Lift N',p,'lift',50,1000,20);
  if(p.type==='wing')num('Lift factor',p,'area',.2,4,.2);
  if(p.type==='magnet'){key('Toggle key',p,'key');add('p','Grabs crates that are within 15 cm.','mute')}
- if(p.type==='switch'||p.type==='button')key(p.type==='switch'?'Toggle key':'Hold key',p,'key');if(p.type==='timer')num('Period s',p,'period',.4,10,.2);if(p.type==='breaker')key('Cut key',p,'key');if(p.type==='delay'){num('Delay s',p,'period',.2,30,.2);add('p','Closes this long after Start.','mute')}if(p.type==='wet')add('p','Closed while under water.','mute');if(p.type==='tilt'){num('Angle °',p,'angle',5,170,5);add('p','Closed while tilted further than this.','mute')}if(ELEC.includes(p.type))add('p',p.type==='battery'?'Connect with the Wire tool. Power flows to whatever is wired through closed switches.':'Connect with the Wire tool. A wired motor, servo, rocket or magnet ignores its keys and works while powered.','mute');
+ if(p.type==='switch'||p.type==='button')key(p.type==='switch'?'Toggle key':'Hold key',p,'key');if(p.type==='timer')num('Period s',p,'period',.4,10,.2);if(p.type==='breaker')key('Cut key',p,'key');if(p.type==='delay'){num('Delay s',p,'period',.2,30,.2);void 0}if(p.type==='wet')void 0;if(p.type==='tilt'){num('Angle °',p,'angle',5,170,5);void 0}if(ELEC.includes(p.type))add('p',p.type==='battery'?'Connect with the Wire tool. Power flows to whatever is wired through closed switches.':'Connect with the Wire tool. A wired motor, servo, rocket or magnet ignores its keys and works while powered.','mute');
  add('p',`Cost $${partCost(p)} · breaks under ${Math.round(partLimit(p))} N of impact`,'mute');
  const js=machine.joints.filter(j=>j.a===p.id||j.b===p.id);if(js.length){add('h2','Connections');row(js.map(j=>[`${JNAME[j.type]} → ${DEF[byId(j.a===p.id?j.b:j.a).type].name}`,()=>{selJ=j;sel=[];inspector()}]))}}
 
@@ -807,6 +838,7 @@ function draw(){const d=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;i
  else if(level.cargoGoal)zone(level.cargoGoal,'#2f7dff','Crate goes here');
  for(const poly of level.terrain){ctx.beginPath();poly.forEach((v,i)=>i?ctx.lineTo(...v):ctx.moveTo(...v));ctx.closePath();ctx.fillStyle=level.env==='Space'?'#5c5f66':'#59664a';ctx.fill();ctx.strokeStyle=level.env==='Space'?'#a4a7b0':'#8fae5c';ctx.lineWidth=3*px;ctx.stroke()}
  foliage(x0,x1);
+ (level.flags||[]).forEach(([x,y],i)=>{const hit=world?.got?.has(i);ctx.strokeStyle='#14202a';ctx.lineWidth=2*px;ctx.beginPath();ctx.moveTo(x,y+.45);ctx.lineTo(x,y-.45);ctx.stroke();ctx.fillStyle=hit?'#1fbf63':'#ffb627';ctx.beginPath();ctx.moveTo(x,y-.45);ctx.lineTo(x+.55,y-.25);ctx.lineTo(x,y-.05);ctx.fill();ctx.stroke()});
  if(!world){const b=level.build;ctx.setLineDash([9*px,6*px]);ctx.strokeStyle='#8b5cf6';ctx.lineWidth=2*px;ctx.strokeRect(...b);ctx.setLineDash([]);ctx.fillStyle='#a78bfa';ctx.font=`600 ${13*px}px Barlow,sans-serif`;ctx.fillText('Build area',b[0]+6*px,b[1]-6*px)}
  if(world){
   for(const s of world.shapes)if(!s.static){const prop=world.props.find(q=>q.s===s),mag=world.magnets.find(m=>m.s===s),mo=world.motors.find(m=>m.s===s),rk=world.rockets.find(r=>r.s===s);
@@ -835,14 +867,16 @@ function frame(t){const dt=Math.min(.1,(t-last)/1000||0);last=t;drawDt=dt;
   if(world.won&&!world.shown){world.shown=1;const c=machineCost(machine),b=level.budget,nb=!best[level.id]||c<best[level.id];done[level.id]=1;if(nb)best[level.id]=c;store.set('done',done);store.set('best',best);levelList();
    $('wintime').textContent=`${world.time.toFixed(1)} s · cost $${c}${b?` of $${b}`:''}${nb?' · new best':` · best $${best[level.id]}`}${world.broken?` · ${world.broken} broke`:''}`;$('win').hidden=false}}
  draw();requestAnimationFrame(frame)}
-function levelList(){const s=$('level');s.innerHTML='';LEVELS.forEach((l,i)=>s.add(new Option(`${done[l.id]?'✓ ':''}${i+1}. ${l.name}${best[l.id]?' · $'+best[l.id]:''}`,i)));s.value=li}
+function levelList(){const o=$('list');o.innerHTML='';LEVELS.forEach((l,i)=>{const open=!i||l.id==='sandbox'||done[l.id]||done[LEVELS[i-1].id],b=document.createElement('button');
+ b.innerHTML=`<span>${i+1}. ${l.name}</span><span class="mute">${done[l.id]?'✓'+(best[l.id]?' $'+best[l.id]:''):open?'':'Locked'}</span>`;b.disabled=!open;b.onclick=()=>{$('menu').hidden=true;b.blur();loadLevel(i)};
+ const li_=document.createElement('li');li_.append(b);o.append(li_)})}
 for(const[t,n,k]of TOOLS){const b=document.createElement('button');b.textContent=n;b.title=`${n} (${k})`;b.dataset.t=t;b.onclick=()=>setTool(t);$('tools').append(b)}
 for(const[t,d]of Object.entries(DEF)){const b=document.createElement('button');b.innerHTML=`${d.name}<small>$${partCost({...d,type:t})}</small>`;b.dataset.t=t;b.onclick=()=>{if(world)return;place=place===t?null:t;sel=[];selJ=null;pending=null;tool='select';buttons();inspector()};$('parts').append(b)}
-$('level').onchange=e=>{e.target.blur();loadLevel(+e.target.value)};
+$('open').onclick=e=>{e.target.blur();stop();levelList();$('menu').hidden=false};
 $('start').onclick=start;$('again').onclick=stop;$('retry').onclick=stop;$('next').onclick=()=>loadLevel(li+1);
 $('undo').onclick=()=>restore(undoS,redoS);$('redo').onclick=()=>restore(redoS,undoS);
 $('snap').onclick=()=>{snap=!snap;$('snap').setAttribute('aria-pressed',snap)};
-$('ex').onclick=()=>{edit(()=>{machine=JSON.parse(JSON.stringify(example(level.id)));sel=[];selJ=null});fit();toast('Example loaded. Press Start, or Undo to get your build back.')};
+$('ex').onclick=()=>{if(!example(level.id))return toast('No example for this level. Work this one out yourself!');edit(()=>{machine=JSON.parse(JSON.stringify(example(level.id)));sel=[];selJ=null});fit();toast('Example loaded. Press Start, or Undo to get your build back.')};
 $('clear').onclick=()=>edit(()=>{machine={parts:[],joints:[]};sel=[];selJ=null});
 levelList();loadLevel(Math.min(store.get('level')||0,LEVELS.length-1));requestAnimationFrame(frame);
 </script>
