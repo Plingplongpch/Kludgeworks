@@ -99,6 +99,7 @@ const DEF={
  screw:{name:'Water screw',w:.3,h:.6,mat:'steel',power:1},
  rocket:{name:'Rocket',w:.7,h:.32,mat:'steel',thrust:2200,key:'KeyW'},
  balloon:{name:'Balloon',r:.6,mat:'foam',round:1,lift:500},
+ fin:{name:'Fin',w:.14,h:1,mat:'steel',area:1},
  wing:{name:'Wing',w:1.8,h:.14,mat:'foam',area:1},
  magnet:{name:'Magnet',w:.5,h:.35,mat:'steel',key:'Space'},
  battery:{name:'Battery',w:.5,h:.4,mat:'steel'},
@@ -109,7 +110,7 @@ const DEF={
  delay:{name:'Delay',w:.46,h:.36,mat:'steel',period:2},
  wet:{name:'Water sensor',w:.36,h:.26,mat:'steel'},
  tilt:{name:'Tilt sensor',w:.4,h:.3,mat:'steel',angle:20},
- lamp:{name:'Lamp',r:.16,mat:'steel',round:1}
+ lamp:{name:'Lamp',r:.16,mat:'steel',round:1,range:6}
 };
 const GATES=['switch','button','timer','breaker','delay','wet','tilt'];
 const ELEC=['breaker','delay','wet','tilt','battery','switch','button','timer','lamp','motor','servo','rocket','magnet'];
@@ -138,7 +139,7 @@ function partCost(p){const m=MAT[p.mat],A=p.r?PI*p.r*p.r:polyProps(localPoly(p))
  switch(p.type){case'wheel':c+=20;break;case'tread':c+=35;break;case'ball':c+=6;break;case'seat':return 0;
   case'motor':c=40+p.torque*.2+p.speed*3;break;case'servo':c=70+p.torque*.15+p.speed*10;break;
   case'screw':case'prop':c=25+p.h*p.h*(p.power||1)*45;break;case'balloon':c=8+p.lift*(p.r/.6)**2*.09;break;
-  case'wing':c=10+p.w*(p.area||1)*14;break;case'magnet':c=70;break;case'battery':c=40;break;case'switch':c=15;break;case'button':c=12;break;case'timer':c=30;break;case'breaker':c=15;break;case'delay':c=25;break;case'wet':c=20;break;case'tilt':c=30;break;case'lamp':c=8;break;case'rocket':c=60+p.thrust*.05;break}
+  case'fin':c=12+p.h*(p.area||1)*10;break;case'wing':c=10+p.w*(p.area||1)*14;break;case'magnet':c=70;break;case'battery':c=40;break;case'switch':c=15;break;case'button':c=12;break;case'timer':c=30;break;case'breaker':c=15;break;case'delay':c=25;break;case'wet':c=20;break;case'tilt':c=30;break;case'lamp':c=8;break;case'rocket':c=60+p.thrust*.05;break}
  return Math.round(c)}
 function jointCost(j,get){if(j.type==='wire'){const A=get(j.a),B=get(j.b);return Math.max(2,Math.round(4*Math.hypot(A.x-B.x,A.y-B.y)))}
  const g=(j.g||2)-1;let c=0;
@@ -152,7 +153,7 @@ function machineCost(m){const by=new Map(m.parts.map(p=>[p.id,p]));let c=0;for(c
  for(const j of m.joints)if(by.has(j.a)&&by.has(j.b))c+=jointCost(j,id=>by.get(id));return c}
 function jointStrength(j){if(j.type==='piston'||j.type==='spring'||j.type==='wire')return Infinity;return GRADES[j.type].str[(j.g||2)-1]}
 function partLimit(p){const m=MAT[p.mat];let l=m.s;
- if(p.type==='seat')return 8000;if(p.type==='balloon')return 2200;if(isProp(p))return 3000;if(p.type==='wing')return 4000;if(p.type==='magnet')return 20000;
+ if(p.type==='seat')return 8000;if(p.type==='balloon')return 2200;if(isProp(p))return 3000;if(p.type==='wing'||p.type==='fin')return 4000;if(p.type==='magnet')return 20000;
  if(p.type==='motor'||p.type==='servo')return 30000;if(p.type==='rocket')return 6000;
  if(p.r)return l*p.r/.45;return l*clamp(Math.min(p.w,p.h)/.3,.4,3)}
 
@@ -267,6 +268,7 @@ class World{
   while(q.length){const id=q.pop();for(const n of adj.get(id)||[]){if(p.has(n))continue;const s=this.partShape.get(n);if(!s||!this.shapes.includes(s))continue;const t=s.part.type;
    if(GATES.includes(t)){if(closed(n)){p.add(n);q.push(n)}}else{p.add(n);if(t==='battery')q.push(n)}}}
   this.powered=p}
+ lampOn(s){return this.powered.has(s.id)}
  waterAt(x,y){for(const w of this.level.water||[])if(x>w[0]&&x<w[1]&&y>w[2])return true;return false}
  applyForces(h){
   const free=this.pj.filter(j=>j.latch&&this.keys[j.latch]);if(free.length){for(const j of free){this.pj.splice(this.pj.indexOf(j),1);this.soft.add(pk(j.sa,j.sb))}this.rejoin()}
@@ -279,7 +281,8 @@ class World{
     if(out.length>2){const q=polyProps(out.map(o=>[o[0]-s.x,o[1]-s.y]));if(q.A<1e-6)continue;const wx=s.x+q.cx,wy=s.y+q.cy;
      b.force(0,-WATER*G*q.A,wx,wy);const[vx,vy]=b.velAt(wx,wy);b.force(-vx*q.A*70,-vy*q.A*110,wx,wy);b.t-=b.w*q.A*30*size*size}}
    const[vx,vy]=b.velAt(s.x,s.y),sp=Math.hypot(vx,vy);
-   if(p.type==='wing'){
+   if(p.type==='fin'){const nx=-Math.sin(s.a),ny=Math.cos(s.a),vn=vx*nx+vy*ny,k=(this.waterAt(s.x,s.y)?60:2.5)*p.h*(p.area||1);b.force(-nx*k*vn*Math.min(Math.abs(vn),8),-ny*k*vn*Math.min(Math.abs(vn),8),s.x,s.y);b.t-=b.w*k*.15*p.h*p.h}
+   else if(p.type==='wing'){
     if(sp>.2){const cx=Math.cos(s.a),cy=Math.sin(s.a);let al=Math.atan2(cx*vy-cy*vx,cx*vx+cy*vy);
      const q=.5*AIR*6*p.w*(p.area||1)*sp*sp,cl=Math.sin(2*al)*(Math.abs(Math.sin(al))<.35?2.2:1),cd=.04+1.6*Math.sin(al)**2;
      let fx=-vx/sp*cd*q+(-vy/sp)*cl*q,fy=-vy/sp*cd*q+(vx/sp)*cl*q;const lim=.4/(b.im*h*SUB*3),f=Math.hypot(fx,fy);if(f>lim){fx*=lim/f;fy*=lim/f}
@@ -296,7 +299,7 @@ class World{
    q.A.force(nx*F,ny*F,pa[0],pa[1]);q.B.force(-nx*F,-ny*F,pb[0],pb[1]);q.fs+=Math.abs(F)/SUB}
   for(const b of this.bodies){b.vx+=b.fx*b.im*h;b.vy+=b.fy*b.im*h;b.w+=b.t*b.ii*h;b.w*=1-.05*h;b.w=clamp(b.w,-60,60)}
   for(const m of this.motors){const p=m.p,d=(down(p.fwd)?1:0)-(down(p.rev)?1:0),wd=this.wired.has(p.id),pw=this.powered.has(p.id);
-   if(p.type==='servo'){const rg=(p.range||120)*PI/180;if(wd)m.tgt+=clamp((pw?rg:0)-m.tgt,-p.speed*h,p.speed*h);else m.tgt=clamp(m.tgt+d*p.speed*h,-rg,rg);m.target=clamp((m.tgt-m.rel)*10,-p.speed*1.5,p.speed*1.5)}
+   if(p.type==='servo'){const rg=(p.range||120)*PI/180;if(wd)m.tgt+=clamp((pw?rg:0)-m.tgt,-p.speed*h,p.speed*h);else if(p.ret&&!d)m.tgt+=clamp(-m.tgt,-p.speed*h,p.speed*h);else m.tgt=clamp(m.tgt+d*p.speed*h,-rg,rg);m.target=clamp((m.tgt-m.rel)*10,-p.speed*1.5,p.speed*1.5)}
    else m.target=wd?(pw?p.speed*(p.auto||1):0):p.speed*(p.auto?p.auto:d)}
   for(const q of this.dj){const d=(down(q.out)?1:0)-(down(q.inn)?1:0);
    if(q.type==='piston')q.lim=q.force*(d?2:4);
@@ -435,7 +438,12 @@ function solveGear(g){const terms=new Map();let cdot=0;
 const box=(x0,x1,y0,y1)=>[[x0,y0],[x1,y0],[x1,y1],[x0,y1]];
 const dome=(x,r,h)=>Array.from({length:9},(_,i)=>{const t=i/4-1;return[x+t*r,-h*(1-t*t)]});
 const mesa=(x,h)=>[[[x,0],[x+4,-h],[x+4,0]],box(x+4,x+8,-h,0),[[x+8,-h],[x+12,0],[x+8,0]]];
-const LAND=['rocket','balloon','wing','prop','screw'];
+const yAt=(p,x)=>{for(let i=0;i<p.length-1;i++)if(x>=p[i][0]&&x<=p[i+1][0])return p[i][1]+(x-p[i][0])/(p[i+1][0]-p[i][0])*(p[i+1][1]-p[i][1]);return p[0][1]};
+const slabs=(p,end)=>p.slice(0,-1).map((a,i)=>{const b=p[i+1],q=[a,b,[b[0],end],[a[0],end]];q.surf=1;return q});
+const cave=(F,C,fs=[],cs=[])=>[...slabs(F,18),...slabs(C,-30),...fs.map(([x,h])=>{const y=yAt(F,x);return[[x-.5,y],[x,y-h],[x+.5,y]]}),...cs.map(([x,h])=>{const y=yAt(C,x);return[[x-.5,y],[x+.5,y],[x,y+h]]}),box(-9,-8,-30,18)];
+const F1=[[-8,0],[12,0],[16,1],[20,1],[24,3],[30,3],[34,1],[38,1],[42,-1.5],[48,-1.5],[52,0],[72,0]],C1=[[-8,-9],[10,-9],[14,-3.2],[26,-2.8],[32,-6.5],[40,-6.5],[44,-4.6],[50,-5],[56,-9],[72,-9]];
+const F2=[[-8,0],[10,0],[18,5],[24,5],[30,9],[38,9],[44,5],[50,5],[56,9],[62,9],[74,3],[78,3],[88,-2],[92,-2],[96,0],[110,0]],C2=[[-8,-9],[8,-9],...F2.slice(2).map(p=>[p[0],p[1]-4.6])];
+const LAND=['rocket','balloon','wing','fin','prop','screw'];
 const BAN={Land:LAND,Cave:LAND,Space:LAND,Mechanism:LAND,Water:['rocket','balloon','wing']};
 const LEVELS=[
  {id:'drive',name:'First drive',env:'Land',brief:'Drive the Driver block into the green zone.',tip:'Weld a Driver to a Beam. Pin two Wheels to it. Pin a Motor to the Beam, then use Rotation link from the Motor to a Wheel.',budget:520,
@@ -492,6 +500,14 @@ const LEVELS=[
   build:[-1,-3,7,4],terrain:[box(-8,-2,-.5,10),box(-2,38,8,10),box(38,44,-.5,10),box(13,15,-9,2.5),box(-9,-8,-10,10),box(44,45,-10,10)],water:[[-2,38,0,8]],flags:[[19,5],[27,-3.8]],goal:[32,-3,5,5]},
  {id:'rings',name:'Air freight',env:'Air',brief:'Pick up the crate, thread the needle between the pillars, grab both flags and set the crate down on the high ledge.',tip:'Balloons for lift, props both ways, and a Magnet underneath. Slim craft only.',budget:1700,
   build:[-4,-4.5,8,4.5],terrain:[box(-8,40,0,4),box(15,17,-24,-10),box(15,17,-4,0),box(29,37,-7,-6.4),box(-9,-8,-24,4),box(40,41,-24,4)],flags:[[9,-10],[23,-5]],cargo:[{x:11,y:-.35,w:.7,h:.7}],cargoGoal:[29,-9,8,2.6]},
+ {id:'cave1',name:'Lantern tunnel',env:'Cave',dark:1,brief:'Pitch black. Wire a Lamp to a Battery, and find your way through the winding tunnel.',tip:'A Lamp only lights its surroundings. Raise its range in its settings. Mind the low roof near the end.',budget:700,
+  build:[-4,-4.5,8,4.5],terrain:[...cave(F1,C1,[[3,.3],[7,.3]],[[20,1],[36,1.2],[47,.9]]),box(72,73,-30,18)],flags:[[20,-.2],[45,-2.7]],goal:[60,-3,4,3]},
+ {id:'cave2',name:'Switchback depths',env:'Cave',dark:1,brief:'Descend into the deep caverns, collect every flag, and climb back out on the far side.',tip:'Steep slopes need torque. Light the way ahead, not just beneath you.',budget:800,
+  build:[-4,-4.5,8,4.5],terrain:[...cave(F2,C2,[[14,0],[34,0]].slice(1)),box(110,111,-30,18)],flags:[[34,7.8],[59,7.8],[90,-3.2]],goal:[100,-3,4,3]},
+ {id:'cave3',name:'Crystal maze',env:'Cave',dark:1,brief:'Low crawls, trenches and tall shafts, all in the dark. Collect both flags in the shafts.',tip:'Fold low to pass the crawls, rise in the shafts to reach the flags.',budget:1000,
+  build:[-4,-4.5,8,4.5],terrain:[box(-8,16,0,18),box(16,17,3,18),box(17,40,0,18),box(40,41,3,18),box(41,72,0,18),box(6,14,-30,-2.7),box(20,28,-30,-2.7),box(44,52,-30,-2.7),box(28,40,-30,-16),box(52,72,-30,-9),box(-9,-8,-30,18),box(72,73,-30,18),...[[3,.3]].map(([x,h])=>[[x-.5,0],[x,-h],[x+.5,0]])],flags:[[33,-4.2],[57,-4.2]],goal:[63,-3,4,3]},
+ {id:'finale',name:'Land, sea and sky',env:'Stress',ban:[],brief:'Carry the crate along the low tunnel, across the lake, and through the needle gap to the goal. Nothing is banned.',tip:'The roof forces you onto the ground at first. In the lake, stay afloat. The needle gap is only 3 m tall.',budget:2200,
+  build:[-4,-4.5,8,4.5],terrain:[box(-8,28,0,10),box(28,60,6,10),box(60,112,0,10),box(5,28,-30,-4.6),box(80,84,-30,-13),box(80,84,-10,0),box(-9,-8,-30,10),box(112,113,-30,10)],water:[[28,60,0,6]],cargo:[{x:10,y:-.4,w:.8,h:.8}],goal:[92,-3,8,3],cargoGoal:[92,-3,8,3]},
  {id:'sandbox',name:'Sandbox',env:'Free',brief:'No goal and no budget. A big world with a lake, hills, stairs, a floating island and crates.',tip:'Try wiring: a Battery, a Switch and a motor joined with the Wire tool. Or build a crane with a Servo, a Winch rope and a Magnet.',budget:null,
   build:[-12,-12,24,12],terrain:[box(-40,20,0,8),box(20,50,3,8),box(50,130,0,8),box(-41,-40,-30,8),box(130,131,-30,8),
    [[-32,0],[-25,-3],[-25,0]],[[-25,-3],[-18,0],[-25,0]],[[24,3],[24,3],[24,3]].slice(0,0).concat([[-8,0],[-4,-1.2],[-4,0]]),[[16,0],[20,3],[20,0]].slice(0,0).concat([[14,0],[18,-.8],[18,0]]),
@@ -507,10 +523,11 @@ function Maker(){const m={parts:[],joints:[]};let n=0;
   if(!hit.length)throw new Error('parts do not overlap: '+a.type+' '+b.type);return[hit.reduce((s,p)=>s+p[0],0)/hit.length,hit.reduce((s,p)=>s+p[1],0)/hit.length]};
  return{m,P,J,weld:(a,b,o)=>{const w=both(a,b);J('weld',a,b,w,w,o)},pin:(r,s,o)=>J('pin',r,s,[r.x,r.y],null,o),link:(a,b,ratio=1,o={})=>J('link',a,b,[a.x,a.y],[b.x,b.y],{ratio,...o})}}
 // car with the Driver on a telescopic piston lift
-function lifter(){const k=car({half:1.8,torque:700,speed:8,ratio:.65}),s=k.m.parts.find(p=>p.type==='seat');
+function lit(k){const l=k.P('lamp',.55,-.86),b=k.P('battery',.95,-.9);k.weld(k.c,l);k.weld(k.c,b);k.J('wire',b,l,[b.x,b.y],[l.x,l.y]);return k.m}
+function lifter(withLamp){const k=car({half:1.8,torque:700,speed:8,ratio:.65}),s=k.m.parts.find(p=>p.type==='seat');
  s.x=-.4;s.y=-1.75;k.m.joints=k.m.joints.filter(j=>j.a!==s.id&&j.b!==s.id);
  const mid=k.P('wheel',-.5,-.5),mo=k.m.parts.find(p=>p.type==='motor');k.J('pin',mid,k.c,[-.5,-.5]);k.J('link',mo,mid,[mo.x,mo.y],[-.5,-.5],{ratio:.65});
- const t=k.P('beam',-.4,-1.3,{w:1,h:.22});k.weld(t,s);k.J('piston',k.c,t,[-.4,-.6],[-.4,-1.3],{fwd:'KeyW',rev:'KeyS',min:1,max:3.8,speed:1.2,force:5000,rigid:true});return k.m}
+ const t=k.P('beam',-.4,-1.3,{w:1,h:.22});k.weld(t,s);k.J('piston',k.c,t,[-.4,-.6],[-.4,-1.3],{fwd:'KeyW',rev:'KeyS',min:1,max:3.8,speed:1.2,force:5000,rigid:true});return withLamp?lit(k):k.m}
 function car(o={}){const k=Maker(),{P,pin,weld,link}=k,half=o.half||1.4;
  const c=P('beam',0,-.6,{w:half*2+.4}),s=P('seat',-.4,-1.0),w1=P('wheel',-half,-.5),w2=P('wheel',half,-.5),mo=P('motor',.4,-.65,{speed:o.speed||9,torque:o.torque||350});
  weld(c,s);pin(w1,c);pin(w2,c);pin(mo,c);link(mo,w1,o.ratio||1,{g:o.lg||2});link(mo,w2,o.ratio||1,{g:o.lg||2});
@@ -554,6 +571,8 @@ function example(id){
  if(id==='rings')return null;
  if(id==='spires')return example('sky');
  if(id==='errand'||id==='gauntlet'||id==='bowl')return lifter();
+ if(id==='cave1'||id==='cave2'){const k=car({half:1.4,torque:700,speed:8,ratio:.65});return lit(k)}
+ if(id==='cave3')return lifter(true);
   if(id==='ferry2'){const k=Maker(),{P,weld,pin,link}=k;
    const hull=P('beam',1.8,-.4,{w:3.2,h:.7,mat:'foam'}),seat=P('seat',1.8,-1.0),ballast=P('beam',1.8,.1,{w:1.5,h:.35,mat:'steel'}),motor=P('motor',.25,-.4,{torque:380,speed:14}),stem=P('beam',.28,.05,{w:.2,h:.8,mat:'wood'}),prop=P('prop',.28,.48,{h:.8,power:1.2});
    weld(hull,seat);weld(hull,ballast);pin(motor,hull);weld(hull,stem);weld(stem,prop);link(motor,prop);return k.m}
@@ -578,7 +597,7 @@ function edit(fn){if(world)return;const b=state();fn();machine.parts.forEach(p=>
 function save(){store.set('m_'+level.id,machine)}
 function restore(from,to){if(world||!from.length)return;to.push(state());machine=JSON.parse(from.pop());sel=[];selJ=null;pending=null;save();inspector()}
 function loadLevel(i){stop();li=i;level=LEVELS[i];$('lname').textContent=`${i+1}. ${level.name}`;machine=store.get('m_'+level.id)||{parts:[],joints:[]};undoS=[];redoS=[];sel=[];selJ=null;pending=null;place=null;
- $('brief').innerHTML=`<b>${level.env}:</b> ${level.brief} <span>${level.tip}</span>${(level.ban||BAN[level.env])?` <b>Not allowed:</b> ${(level.ban||BAN[level.env]).map(t=>DEF[t].name).join(', ')}.`:''}`;store.set('level',i);fit();buttons();inspector()}
+ $('brief').innerHTML=`<b>${level.env}:</b> ${level.brief} <span>${level.tip}</span>${(level.ban||BAN[level.env]||[]).length?` <b>Not allowed:</b> ${(level.ban||BAN[level.env]).map(t=>DEF[t].name).join(', ')}.`:''}`;store.set('level',i);fit();buttons();inspector()}
 function fit(){resize();const b=level.build,w=cv.clientWidth,h=cv.clientHeight;cam.z=Math.max(22,Math.min(90,w/(b[2]+1),h/(b[3]+1)));cam.x=b[0]+b[2]/2;cam.y=b[1]+b[3]/2}
 function resize(){const d=devicePixelRatio||1;cv.width=cv.clientWidth*d;cv.height=cv.clientHeight*d}
 const toScreen=(x,y)=>[(x-cam.x)*cam.z+cv.clientWidth/2,(y-cam.y)*cam.z+cv.clientHeight/2];
@@ -755,13 +774,13 @@ function inspector(){updateCost();const el=$('insp');el.innerHTML='';sel=sel.map
  if(p.r)num('Radius m',p,'r',.12,1.5,.05);else{num('Width m',p,'w',.1,8,.1);num('Height m',p,'h',.1,6,.1)}
  if(['beam','plate','wedge','triangle','hull','hexagon','arch','float','wheel','ball','tread','weight','bumper'].includes(p.type))pick('Material',p,'mat',Object.keys(MAT).map(m=>[m,m[0].toUpperCase()+m.slice(1)]));
  if(p.type==='motor'){num('Speed rad/s',p,'speed',0,24,1);num('Torque Nm',p,'torque',10,800,50);add('p','Power is capped: torque × speed can\'t exceed 6000, so fast motors get less torque.','mute');pick('Power',p,'auto',[[0,'By keys'],[1,'Always forward'],[-1,'Always back']]);key('Forward key',p,'fwd');key('Reverse key',p,'rev')}
- if(p.type==='servo'){num('Speed rad/s',p,'speed',.2,4,.2);num('Torque Nm',p,'torque',50,800,50);num('Range ±°',p,'range',10,180,10);key('Turn + key',p,'fwd');key('Turn - key',p,'rev');add('p','Holds the angle you steer it to. Weld an arm to it.','mute')}
+ if(p.type==='servo'){num('Speed rad/s',p,'speed',.2,4,.2);num('Torque Nm',p,'torque',50,800,50);num('Range ±°',p,'range',10,180,10);check('Return to centre when released',p,'ret');key('Turn + key',p,'fwd');key('Turn - key',p,'rev');add('p','Holds the angle you steer it to. Weld an arm to it.','mute')}
  if(p.type==='screw')void 0;if(isProp(p)){num('Pitch (power)',p,'power',.1,3,.1);add('p','Pushes along its arrow. Drive it with a rotation link from a motor.','mute')}
  if(p.type==='rocket'){num('Thrust N',p,'thrust',200,4000,100);key('Fire key',p,'key');void 0}
  if(p.type==='balloon')num('Lift N',p,'lift',50,1000,20);
- if(p.type==='wing')num('Lift factor',p,'area',.2,4,.2);
+ if(p.type==='wing')num('Lift factor',p,'area',.2,4,.2);if(p.type==='fin')num('Size factor',p,'area',.2,4,.2);
  if(p.type==='magnet'){key('Toggle key',p,'key');add('p','Grabs crates that are within 15 cm.','mute')}
- if(p.type==='switch'||p.type==='button')key(p.type==='switch'?'Toggle key':'Hold key',p,'key');if(p.type==='timer')num('Period s',p,'period',.4,10,.2);if(p.type==='breaker')key('Cut key',p,'key');if(p.type==='delay'){num('Delay s',p,'period',.2,30,.2);void 0}if(p.type==='wet')void 0;if(p.type==='tilt'){num('Angle °',p,'angle',5,170,5);void 0}if(ELEC.includes(p.type))add('p',p.type==='battery'?'Connect with the Wire tool. Power flows to whatever is wired through closed switches.':'Connect with the Wire tool. A wired motor, servo, rocket or magnet ignores its keys and works while powered.','mute');
+ if(p.type==='switch'||p.type==='button')key(p.type==='switch'?'Toggle key':'Hold key',p,'key');if(p.type==='timer')num('Period s',p,'period',.4,10,.2);if(p.type==='breaker')key('Cut key',p,'key');if(p.type==='lamp')num('Light range',p,'range',2,14,1);if(p.type==='delay'){num('Delay s',p,'period',.2,30,.2);void 0}if(p.type==='wet')void 0;if(p.type==='tilt'){num('Angle °',p,'angle',5,170,5);void 0}if(ELEC.includes(p.type))add('p',p.type==='battery'?'Connect with the Wire tool. Power flows to whatever is wired through closed switches.':'Connect with the Wire tool. A wired motor, servo, rocket or magnet ignores its keys and works while powered.','mute');
  add('p',`Cost $${partCost(p)} · breaks under ${Math.round(partLimit(p))} N of impact`,'mute');
  const js=machine.joints.filter(j=>j.a===p.id||j.b===p.id);if(js.length){add('h2','Connections');row(js.map(j=>[`${JNAME[j.type]} → ${DEF[byId(j.a===p.id?j.b:j.a).type].name}`,()=>{selJ=j;sel=[];inspector()}]))}}
 
@@ -778,7 +797,7 @@ function drawProp(p,ang,speed,px){ // one blade through the hub, seen edge-on as
  ctx.beginPath();ctx.moveTo(hubx,-L);ctx.quadraticCurveTo(hubx+c,0,hubx,L);ctx.quadraticCurveTo(hubx-c,0,hubx,-L);ctx.fill();ctx.stroke();ctx.globalAlpha=1;
  ctx.fillStyle='#ffb627';ctx.beginPath();ctx.moveTo(p.w/2,-p.h*.11);ctx.lineTo(p.w/2+p.w*.8,0);ctx.lineTo(p.w/2,p.h*.11);ctx.closePath();ctx.fill();ctx.stroke()}
 function drawPart(p,x,y,a,extra={}){const px=1/cam.z;ctx.save();ctx.translate(x,y);ctx.rotate(a);
- const col={seat:'#e2574c',motor:'#ffb627',servo:'#4f8fe0',prop:'#b9c6d0',screw:'#c9a25a',breaker:'#8f7f9f',delay:'#b8895a',wet:'#4f9fb8',tilt:'#7f9f5f',balloon:'#e56b9f',wing:'#dfe7ee',magnet:'#c0392b',cargo:p.mat==='glass'?MAT.glass.c:'#7fa15a',rocket:'#c9d3da',battery:'#3fa66b',switch:'#8a6fd0',button:'#d06f9a',timer:'#d0a24f',lamp:extra.lit?'#ffe27a':'#6f6a4a'}[p.type]||MAT[p.mat].c;
+ const col={seat:'#e2574c',motor:'#ffb627',servo:'#4f8fe0',prop:'#b9c6d0',screw:'#c9a25a',breaker:'#8f7f9f',delay:'#b8895a',wet:'#4f9fb8',tilt:'#7f9f5f',balloon:'#e56b9f',wing:'#dfe7ee',fin:'#8fb0c8',magnet:'#c0392b',cargo:p.mat==='glass'?MAT.glass.c:'#7fa15a',rocket:'#c9d3da',battery:'#3fa66b',switch:'#8a6fd0',button:'#d06f9a',timer:'#d0a24f',lamp:extra.lit?'#ffe27a':'#6f6a4a'}[p.type]||MAT[p.mat].c;
  ctx.fillStyle=col;ctx.strokeStyle='#14202a';ctx.lineWidth=1.6*px;
  if(isProp(p))drawProp(p,extra.ang??.6,extra.speed||0,px);
  else if(p.type==='rocket'){const w=p.w,h=p.h;
@@ -829,6 +848,7 @@ function foliage(x0,x1){const T=level.terrain,rocky=level.env==='Cave'||level.en
    if(rocky){ctx.fillStyle=level.env==='Space'?'#8b8e96':'#7d8272';ctx.beginPath();ctx.ellipse(x,y,.05+k*.012,.03+k*.006,0,Math.PI,2*Math.PI);ctx.fill();continue}
    ctx.strokeStyle='#789a4c';ctx.lineWidth=.035;ctx.beginPath();for(const d of[-1,0,1]){ctx.moveTo(x,y);ctx.lineTo(x+d*.09,y-(d?.12:.19)-k*.008)}ctx.stroke();
    if(!k){ctx.fillStyle='#e9e4c8';ctx.beginPath();ctx.arc(x,y-.23,.05,0,7);ctx.fill()}}})}
+const dk=document.createElement('canvas');
 function draw(){const d=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;if(cv.width!==Math.round(W*d)||cv.height!==Math.round(H*d))resize();
  ctx.setTransform(d,0,0,d,0,0);ctx.fillStyle=world?'#9fcbe3':'#101014';ctx.fillRect(0,0,W,H);
  ctx.translate(W/2,H/2);ctx.scale(cam.z,cam.z);ctx.translate(-cam.x,-cam.y);const px=1/cam.z,[x0,y0]=toW(0,0),[x1,y1]=toW(W,H);
@@ -836,13 +856,13 @@ function draw(){const d=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;i
  const zone=(z,c,label)=>{ctx.fillStyle=c+'33';ctx.fillRect(...z);ctx.strokeStyle=c;ctx.lineWidth=2*px;ctx.strokeRect(...z);ctx.fillStyle=world?'#14202a':'#fff';ctx.font=`600 ${14*px}px Barlow,sans-serif`;ctx.fillText(label,z[0]+6*px,z[1]+17*px)};
  if(level.goal)zone(level.goal,level.cargoGoal?'#2f7dff':'#1fbf63',level.cargoGoal?'Bring Driver and crate here':'Goal');
  else if(level.cargoGoal)zone(level.cargoGoal,'#2f7dff','Crate goes here');
- for(const poly of level.terrain){ctx.beginPath();poly.forEach((v,i)=>i?ctx.lineTo(...v):ctx.moveTo(...v));ctx.closePath();ctx.fillStyle=level.env==='Space'?'#5c5f66':'#59664a';ctx.fill();ctx.strokeStyle=level.env==='Space'?'#a4a7b0':'#8fae5c';ctx.lineWidth=3*px;ctx.stroke()}
+ for(const poly of level.terrain){ctx.beginPath();poly.forEach((v,i)=>i?ctx.lineTo(...v):ctx.moveTo(...v));ctx.closePath();ctx.fillStyle=level.env==='Space'?'#5c5f66':'#59664a';ctx.fill();ctx.strokeStyle=level.env==='Space'?'#a4a7b0':'#8fae5c';ctx.lineWidth=3*px;if(poly.surf){ctx.beginPath();ctx.moveTo(...poly[0]);ctx.lineTo(...poly[1])}ctx.stroke()}
  foliage(x0,x1);
  (level.flags||[]).forEach(([x,y],i)=>{const hit=world?.got?.has(i);ctx.strokeStyle='#14202a';ctx.lineWidth=2*px;ctx.beginPath();ctx.moveTo(x,y+.45);ctx.lineTo(x,y-.45);ctx.stroke();ctx.fillStyle=hit?'#1fbf63':'#ffb627';ctx.beginPath();ctx.moveTo(x,y-.45);ctx.lineTo(x+.55,y-.25);ctx.lineTo(x,y-.05);ctx.fill();ctx.stroke()});
  if(!world){const b=level.build;ctx.setLineDash([9*px,6*px]);ctx.strokeStyle='#8b5cf6';ctx.lineWidth=2*px;ctx.strokeRect(...b);ctx.setLineDash([]);ctx.fillStyle='#a78bfa';ctx.font=`600 ${13*px}px Barlow,sans-serif`;ctx.fillText('Build area',b[0]+6*px,b[1]-6*px)}
  if(world){
   for(const s of world.shapes)if(!s.static){const prop=world.props.find(q=>q.s===s),mag=world.magnets.find(m=>m.s===s),mo=world.motors.find(m=>m.s===s),rk=world.rockets.find(r=>r.s===s);
-   drawPart(s.part,s.x,s.y,s.a,{ang:prop?prop.angle:mo?(mo.p.type==='servo'?mo.rel:0):0,speed:prop&&prop.spin,on:mag?mag.on:rk&&rk.on,ratio:s.part.type==='cargo'&&s.part.mat!=='glass'?0:s.ratio,lit:world.powered.has(s.id),sw:!!world.keys['S'+s.id]})}
+   drawPart(s.part,s.x,s.y,s.a,{ang:prop?prop.angle:mo?(mo.p.type==='servo'?mo.rel:0):0,speed:prop&&prop.spin,on:mag?mag.on:rk&&rk.on,ratio:s.part.type==='cargo'&&s.part.mat!=='glass'?0:s.ratio,lit:s.part.type==='lamp'?world.lampOn(s):world.powered.has(s.id),sw:!!world.keys['S'+s.id]})}
   for(const j of machine.joints)if(j.type==='wire'){const A=world.partShape.get(j.a),B=world.partShape.get(j.b);if(A&&B&&world.shapes.includes(A)&&world.shapes.includes(B))drawJoint('wire',[A.x,A.y],[B.x,B.y],false,undefined,{pw:world.powered.has(j.a)&&world.powered.has(j.b)})}
   for(const r of world.dj)drawJoint(r.type,toWorld(r.A,r.la),toWorld(r.B,r.lb),false,r.type==='spring'?0:r.ratio,{winch:r.winch,len:r.len});
   for(const j of world.pj)if(!j.hold)drawJoint(j.type,toWorld(j.A,j.la),null,false,j.ratio,{axis:j.A.a+(j.axis||0),lim:j.lim,base:j.A.a+(j.lim?j.lim.ref:0)});
@@ -856,6 +876,11 @@ function draw(){const d=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;i
   if(drag&&drag.mode==='box'){ctx.fillStyle='#ffffff1c';ctx.fillRect(drag.s[0],drag.s[1],mouse[0]-drag.s[0],mouse[1]-drag.s[1]);ctx.strokeStyle='#fff';ctx.lineWidth=px;ctx.strokeRect(drag.s[0],drag.s[1],mouse[0]-drag.s[0],mouse[1]-drag.s[1])}
  }
  for(const w of level.water||[]){ctx.fillStyle='#1d7fc477';ctx.fillRect(w[0],w[2],w[1]-w[0],(w[3]??(level.id==='sea'?4:3))-w[2])}
+ if(world&&level.dark){const c=dk.getContext('2d');if(dk.width!==cv.width||dk.height!==cv.height){dk.width=cv.width;dk.height=cv.height}
+  c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='source-over';c.fillStyle='rgba(2,3,8,.985)';c.fillRect(0,0,dk.width,dk.height);
+  c.globalCompositeOperation='destination-out';c.setTransform(d*cam.z,0,0,d*cam.z,d*(W/2-cam.x*cam.z),d*(H/2-cam.y*cam.z));
+  for(const s of world.shapes)if(s.part.type==='lamp'&&world.lampOn(s)){const R=s.part.range||6,g=c.createRadialGradient(s.x,s.y,.2,s.x,s.y,R);g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(.6,'rgba(0,0,0,.8)');g.addColorStop(1,'rgba(0,0,0,0)');c.fillStyle=g;c.fillRect(s.x-R,s.y-R,2*R,2*R)}
+  ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(dk,0,0);ctx.restore()}
  drawFx(drawDt)}
 function frame(t){const dt=Math.min(.1,(t-last)/1000||0);last=t;drawDt=dt;
  if(world){acc+=dt;let n=0;while(acc>=DT&&n++<6){world.step();acc-=DT}if(n>=6)acc=0;
