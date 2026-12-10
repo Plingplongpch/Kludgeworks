@@ -8,7 +8,7 @@ html,body{height:100%}
 body{background:var(--bg);color:var(--fg);font:14px/1.4 var(--f);overflow:hidden}
 #app{height:100%;display:grid;grid-template:auto 1fr/176px minmax(0,1fr) 232px;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
 #menu{position:fixed;inset:0;z-index:10;overflow:auto;background:var(--bg);padding:32px 16px}#menu[hidden]{display:none}#menu h1{color:var(--fg);text-transform:none;letter-spacing:0}#menu>div{max-width:440px;margin:auto}
-#list{list-style:none;padding:0}#list button{display:flex;justify-content:space-between;width:100%;margin-bottom:4px;padding:8px 12px;text-align:left}#list button:disabled{opacity:.4;cursor:default}
+#menu .row{display:flex;gap:6px}#menu .row button{flex:1;padding:8px 12px}#list{list-style:none;padding:0}#list button{display:flex;justify-content:space-between;width:100%;margin-bottom:4px;padding:8px 12px;text-align:left}#list button:disabled{opacity:.4;cursor:default}
 header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--line)}
 h1{font:700 21px var(--d);text-transform:uppercase;letter-spacing:.06em;margin:0;color:var(--hi)}
 #brief{flex:1 1 220px;min-width:0;color:var(--mute)}#brief b{color:var(--fg)}
@@ -53,7 +53,7 @@ p{margin:0 0 10px}.mute{color:var(--mute)}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@600;700&display=swap">
 <div id="app">
-<div id="menu"><div><h1>Kludgeworks</h1><ol id="list"></ol></div></div>
+<div id="menu"><div><h1>Kludgeworks</h1><ol id="list"></ol><div class="row"><button id="loadc">Load custom level</button><button id="edit">Level editor</button></div><input type="file" id="lf" accept=".json,application/json" hidden><p class="mute" id="lmsg"></p></div></div>
 <header><button id="open">Levels</button><strong id="lname"></strong>
 <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
 <button id="snap" aria-pressed="true" title="Snap to 0.1 m and 15°">Snap</button>
@@ -151,7 +151,7 @@ function jointCost(j,get){if(j.type==='wire'){const A=get(j.a),B=get(j.b);return
  return Math.round(c)}
 function machineCost(m){const by=new Map(m.parts.map(p=>[p.id,p]));let c=0;for(const p of m.parts)c+=partCost(p);
  for(const j of m.joints)if(by.has(j.a)&&by.has(j.b))c+=jointCost(j,id=>by.get(id));return c}
-function jointStrength(j){if(j.type==='piston'||j.type==='spring'||j.type==='wire')return Infinity;return GRADES[j.type].str[(j.g||2)-1]}
+function jointStrength(j){if(j.type==='piston')return 250000;if(j.type==='spring'||j.type==='wire')return Infinity;return GRADES[j.type].str[(j.g||2)-1]}
 function partLimit(p){const m=MAT[p.mat];let l=m.s;
  if(p.type==='seat')return 8000;if(p.type==='balloon')return 2200;if(isProp(p))return 3000;if(p.type==='wing'||p.type==='fin')return 4000;if(p.type==='magnet')return 20000;
  if(p.type==='motor'||p.type==='servo')return 30000;if(p.type==='rocket')return 6000;
@@ -245,7 +245,7 @@ class World{
   for(const j of rams){const A=this.partShape.get(j.a),B=this.partShape.get(j.b);if(!A||!B||A===B)continue;ends.add(A).add(B);
    if(!j.rigid||m.joints.some(o=>o.type==='slide'&&[o.a,o.b].includes(j.a)&&[o.a,o.b].includes(j.b)))continue;
    const wa=toWorld(A.part,j.la),wb=toWorld(B.part,j.lb);
-   this.pj.push({src:j.id,type:'slide',hold:1,sa:A,sb:B,A:A.body,B:B.body,la:local(A.body,wb),lb:local(B.body,wb),lock:B.body.a-A.body.a,axis:Math.atan2(wb[1]-wa[1],wb[0]-wa[0])-A.body.a,px:0,py:0,pa:0,pl:0,pp:0,fs:0,stress:0,ratio:0,over:0,max:Infinity})}
+   this.pj.push({src:j.id,type:'slide',hold:1,sa:A,sb:B,A:A.body,B:B.body,la:local(A.body,wb),lb:local(B.body,wb),lock:B.body.a-A.body.a,axis:Math.atan2(wb[1]-wa[1],wb[0]-wa[0])-A.body.a,px:0,py:0,pa:0,pl:0,pp:0,fs:0,stress:0,ratio:0,over:0,max:250000})}
   for(const o of[...this.pj,...this.dj])if(ends.has(o.sa)||ends.has(o.sb))o.max*=3;
   this.rejoin();
   for(const p of parts){const s=this.partShape.get(p.id);
@@ -293,7 +293,7 @@ class World{
    const k=(s.part.type==='screw'?(wet?11:0):wet?9:5)*(s.part.h/.9)**2*(s.part.power||1);let T=k*q.spin*Math.abs(q.spin);
    const[vx,vy]=b.velAt(s.x,s.y),along=vx*dir[0]+vy*dir[1];T-=along*Math.abs(q.spin)*(wet?3:1);
    b.force(dir[0]*T,dir[1]*T,s.x,s.y);q.spin-=q.spin*Math.abs(q.spin)*(wet?.3:.12)*h*q.ii+q.spin*.02*h;q.angle+=q.spin*h}
-  for(const r of this.rockets){const s=r.s;r.on=this.wired.has(s.id)?this.powered.has(s.id):down(s.part.key);if(r.on)s.body.force(Math.cos(s.a)*s.part.thrust,Math.sin(s.a)*s.part.thrust,s.x,s.y)}
+  for(const r of this.rockets){const s=r.s;r.on=(this.wired.has(s.id)?this.powered.has(s.id):down(s.part.key))&&!this.waterAt(s.x,s.y);if(r.on)s.body.force(Math.cos(s.a)*s.part.thrust,Math.sin(s.a)*s.part.thrust,s.x,s.y)}
   for(const q of this.dj)if(q.type==='spring'){const pa=toWorld(q.A,q.la),pb=toWorld(q.B,q.lb),dx=pb[0]-pa[0],dy=pb[1]-pa[1],d=Math.hypot(dx,dy)||1e-6,nx=dx/d,ny=dy/d;
    const va=q.A.velAt(pa[0],pa[1]),vb=q.B.velAt(pb[0],pb[1]),vn=(vb[0]-va[0])*nx+(vb[1]-va[1])*ny,F=q.k*(d-q.len)+q.c*vn;
    q.A.force(nx*F,ny*F,pa[0],pa[1]);q.B.force(-nx*F,-ny*F,pb[0],pb[1]);q.fs+=Math.abs(F)/SUB}
@@ -508,11 +508,12 @@ const LEVELS=[
   build:[-4,-4.5,8,4.5],terrain:[box(-8,16,0,18),box(16,17,3,18),box(17,40,0,18),box(40,41,3,18),box(41,72,0,18),box(6,14,-30,-2.7),box(20,28,-30,-2.7),box(44,52,-30,-2.7),box(28,40,-30,-16),box(52,72,-30,-9),box(-9,-8,-30,18),box(72,73,-30,18),...[[3,.3]].map(([x,h])=>[[x-.5,0],[x,-h],[x+.5,0]])],flags:[[33,-4.2],[57,-4.2]],goal:[63,-3,4,3]},
  {id:'finale',name:'Land, sea and sky',env:'Stress',ban:[],brief:'Carry the crate along the low tunnel, across the lake, and through the needle gap to the goal. Nothing is banned.',tip:'The roof forces you onto the ground at first. In the lake, stay afloat. The needle gap is only 3 m tall.',budget:2200,
   build:[-4,-4.5,8,4.5],terrain:[box(-8,28,0,10),box(28,60,6,10),box(60,112,0,10),box(5,28,-30,-4.6),box(80,84,-30,-13),box(80,84,-10,0),box(-9,-8,-30,10),box(112,113,-30,10)],water:[[28,60,0,6]],cargo:[{x:10,y:-.4,w:.8,h:.8}],goal:[92,-3,8,3],cargoGoal:[92,-3,8,3]},
- {id:'sandbox',name:'Sandbox',env:'Free',brief:'No goal and no budget. A big world with a lake, hills, stairs, a floating island and crates.',tip:'Try wiring: a Battery, a Switch and a motor joined with the Wire tool. Or build a crane with a Servo, a Winch rope and a Magnet.',budget:null,
-  build:[-12,-12,24,12],terrain:[box(-40,20,0,8),box(20,50,3,8),box(50,130,0,8),box(-41,-40,-30,8),box(130,131,-30,8),
-   [[-32,0],[-25,-3],[-25,0]],[[-25,-3],[-18,0],[-25,0]],[[24,3],[24,3],[24,3]].slice(0,0).concat([[-8,0],[-4,-1.2],[-4,0]]),[[16,0],[20,3],[20,0]].slice(0,0).concat([[14,0],[18,-.8],[18,0]]),
-   box(58,66,-3,0),box(66,74,-6,0),box(74,82,-9,0),box(86,100,-13.4,-13),box(108,109,-7,0),[[112,0],[122,-6],[122,0]]],
-  water:[[20,50,0]],cargo:[{x:6,y:-.4,w:.8,h:.8},{x:7.3,y:-.3,w:.6,h:.6},{x:10,y:-.5,w:1,h:1,d:80},{x:62,y:-3.4,w:.7,h:.7},{x:70,y:-6.4,w:.7,h:.7},{x:90,y:-13.8,w:.8,h:.8},{x:100,y:-.5,w:1,h:1,d:150}]},
+ {id:'sandbox',name:'Sandbox',env:'Free',brief:'No goal and no budget. A big world with two lakes, hills, stairs, a tall wall, a floating island and crates.',tip:'Try wiring: a Battery, a Switch and a motor joined with the Wire tool. Or build a crane with a Servo, a Winch rope and a Magnet.',budget:null,
+  build:[-20,-18,40,18],terrain:[box(-90,20,0,8),box(20,50,3,8),box(50,140,0,8),box(140,170,5,8),box(170,232,0,8),box(-91,-90,-30,8),box(232,233,-30,8),
+   [[-50,0],[-43,-3],[-43,0]],[[-43,-3],[-36,0],[-43,0]],[[-32,0],[-28,-1.2],[-28,0]],[[-26,0],[-22,-.8],[-22,0]],
+   box(58,66,-3,0),box(66,74,-6,0),box(74,82,-9,0),box(86,100,-13.4,-13),box(108,109,-7,0),[[112,0],[122,-6],[122,0]],
+   box(182,188,-2,0),box(188,194,-4,0),box(194,200,-6,0),box(206,208,-10,0),[[212,0],[224,-8],[224,0]]],
+  water:[[20,50,0],[140,170,0,5]],cargo:[{x:-60,y:-.4,w:.8,h:.8},{x:-58.5,y:-.3,w:.6,h:.6},{x:-55,y:-.5,w:1,h:1,d:80},{x:62,y:-3.4,w:.7,h:.7},{x:70,y:-6.4,w:.7,h:.7},{x:90,y:-13.8,w:.8,h:.8},{x:100,y:-.5,w:1,h:1,d:150},{x:176,y:-.5,w:1,h:1,d:100},{x:204,y:-.4,w:.8,h:.8}]}
 ];
 
 // ---------- example machines ----------
@@ -760,7 +761,7 @@ function inspector(){updateCost();const el=$('insp');el.innerHTML='';sel=sel.map
   if(j.type==='pin'){check('Limit swing',j,'lim');if(j.lim){j.lo??=-45;j.hi??=45;num('Min °',j,'lo',-180,0,5);num('Max °',j,'hi',0,180,5);add('p','Angles are measured from how the parts sit when you press Start.','mute')}}
   if(j.type==='slide'){num('Axis °',j,'ax',-180,180,15);add('p','0° slides along the first part\'s length, 90° across it. Add a Piston or Spring to move it.','mute')}
   if(j.type==='spring'){num('Stiffness N/m',j,'k',200,40000,200);num('Damping',j,'c',0,1000,20);void 0}
-  if(j.type==='piston'){check('Rigid guide',j,'rigid');add('p','On: the two parts stay straight, like a telescopic ram. Off: both ends hinge. Pistons never snap.','mute');key('Extend',j,'fwd');key('Retract',j,'rev');num('Shortest ×',j,'min',.3,1,.1);num('Longest ×',j,'max',1,4,.1);num('Speed m/s',j,'speed',.1,5,.1);num('Force N',j,'force',100,20000,500);}
+  if(j.type==='piston'){check('Rigid guide',j,'rigid');add('p','On: the two parts stay straight, like a telescopic ram. Off: both ends hinge. Pistons are extremely durable but can still snap.','mute');key('Extend',j,'fwd');key('Retract',j,'rev');num('Shortest ×',j,'min',.3,1,.1);num('Longest ×',j,'max',1,4,.1);num('Speed m/s',j,'speed',.1,5,.1);num('Force N',j,'force',100,20000,500);}
   if(j.type==='rope'){num('Length ×',j,'slack',.5,3,.1);check('Winch',j,'winch');if(j.winch){key('Pay out',j,'fwd');key('Reel in',j,'rev');num('Speed m/s',j,'speed',.1,3,.1)}}
   add('p',`Cost $${jointCost(j,byId)}${jointStrength(j)<1e9?` · snaps at ${Math.round(jointStrength(j))} ${j.type==='link'?'Nm':'N'}`:''}`,'mute');
   row([['Delete',()=>edit(()=>{machine.joints=machine.joints.filter(k=>k!==j);selJ=null})]]);return}
@@ -892,17 +893,32 @@ function frame(t){const dt=Math.min(.1,(t-last)/1000||0);last=t;drawDt=dt;
   if(world.won&&!world.shown){world.shown=1;const c=machineCost(machine),b=level.budget,nb=!best[level.id]||c<best[level.id];done[level.id]=1;if(nb)best[level.id]=c;store.set('done',done);store.set('best',best);levelList();
    $('wintime').textContent=`${world.time.toFixed(1)} s · cost $${c}${b?` of $${b}`:''}${nb?' · new best':` · best $${best[level.id]}`}${world.broken?` · ${world.broken} broke`:''}`;$('win').hidden=false}}
  draw();requestAnimationFrame(frame)}
-function levelList(){const o=$('list');o.innerHTML='';LEVELS.forEach((l,i)=>{const open=!i||l.id==='sandbox'||done[l.id]||done[LEVELS[i-1].id],b=document.createElement('button');
+function levelList(){const o=$('list');o.innerHTML='';LEVELS.forEach((l,i)=>{const open=!i||l.custom||l.id==='sandbox'||done[l.id]||done[LEVELS[i-1].id],b=document.createElement('button');
  b.innerHTML=`<span>${i+1}. ${l.name}</span><span class="mute">${done[l.id]?'✓'+(best[l.id]?' $'+best[l.id]:''):open?'':'Locked'}</span>`;b.disabled=!open;b.onclick=()=>{$('menu').hidden=true;b.blur();loadLevel(i)};
- const li_=document.createElement('li');li_.append(b);o.append(li_)})}
+ const li_=document.createElement('li');li_.append(b);
+ if(l.custom){li_.style.display='flex';li_.style.gap='6px';const x=document.createElement('button');x.textContent='Remove';x.style.width='auto';x.onclick=()=>{if(!confirm(`Remove "${l.name}"?`))return;LEVELS.splice(i,1);customs=customs.filter(c=>c.id!==l.id);store.set('custom',customs);if(li===i)loadLevel(0);else if(li>i)li--;levelList()};li_.append(x)}o.append(li_)})}
 for(const[t,n,k]of TOOLS){const b=document.createElement('button');b.textContent=n;b.title=`${n} (${k})`;b.dataset.t=t;b.onclick=()=>setTool(t);$('tools').append(b)}
 for(const[t,d]of Object.entries(DEF)){const b=document.createElement('button');b.innerHTML=`${d.name}<small>$${partCost({...d,type:t})}</small>`;b.dataset.t=t;b.onclick=()=>{if(world)return;place=place===t?null:t;sel=[];selJ=null;pending=null;tool='select';buttons();inspector()};$('parts').append(b)}
 $('open').onclick=e=>{e.target.blur();stop();levelList();$('menu').hidden=false};
-$('start').onclick=start;$('again').onclick=stop;$('retry').onclick=stop;$('next').onclick=()=>loadLevel(li+1);
+$('start').onclick=start;$('again').onclick=stop;$('retry').onclick=stop;$('next').onclick=()=>loadLevel(Math.min(li+1,LEVELS.length-1));
 $('undo').onclick=()=>restore(undoS,redoS);$('redo').onclick=()=>restore(redoS,undoS);
 $('snap').onclick=()=>{snap=!snap;$('snap').setAttribute('aria-pressed',snap)};
 $('ex').onclick=()=>{if(!example(level.id))return toast('No example for this level. Work this one out yourself!');edit(()=>{machine=JSON.parse(JSON.stringify(example(level.id)));sel=[];selJ=null});fit();toast('Example loaded. Press Start, or Undo to get your build back.')};
 $('clear').onclick=()=>edit(()=>{machine={parts:[],joints:[]};sel=[];selJ=null});
+// custom levels
+const ENVS=['Land','Cave','Space','Water','Air','Stress','Mechanism','Free'];let customs=[];
+function hullOf(P){P=[...P].sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]),h=[];for(const half of[P,[...P].reverse()]){const s=[];for(const p of half){while(s.length>1&&cr(s[s.length-2],s[s.length-1],p)<=0)s.pop();s.push(p)}s.pop();h.push(...s)}return h}
+function cleanLevel(o){const nums=(a,n)=>Array.isArray(a)&&(n?n.includes(a.length):1)&&a.every(Number.isFinite),text=(v,n)=>String(v??'').slice(0,n);
+ if(!o||typeof o!=='object'||!nums(o.build,[4])||!Array.isArray(o.terrain)||!o.terrain.length||!o.terrain.every(p=>Array.isArray(p)&&p.length>=3&&p.every(v=>nums(v,[2]))))throw 0;
+ const L={custom:1,id:'c_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:text(o.name||'Custom level',40),env:ENVS.includes(o.env)?o.env:'Land',brief:text(o.brief,300),tip:text(o.tip,300),budget:o.budget>0?+o.budget:null,build:o.build,
+  terrain:o.terrain.map(p=>hullOf(p)).filter(p=>p.length>=3),water:(o.water||[]).filter(w=>nums(w,[3,4])),flags:(o.flags||[]).filter(f=>nums(f,[2])),
+  cargo:(o.cargo||[]).filter(c=>c&&nums([c.x,c.y,c.w,c.h])&&c.w>0&&c.h>0).map(c=>({x:c.x,y:c.y,w:c.w,h:c.h,...(c.d>0?{d:c.d}:{})}))};
+ if(nums(o.goal,[4]))L.goal=o.goal;if(nums(o.cargoGoal,[4]))L.cargoGoal=o.cargoGoal;if(Number.isFinite(o.g)&&o.g>=0)L.g=o.g;if(o.dark)L.dark=1;
+ if(Array.isArray(o.ban))L.ban=o.ban.filter(t=>DEF[t]);return L}
+function addCustom(raw){const L=cleanLevel(raw);LEVELS.push(L);customs.push(L);store.set('custom',customs);return L}
+for(const o of store.get('custom')||[])try{LEVELS.push(o);customs.push(o)}catch(e){}
+$('loadc').onclick=()=>$('lf').click();$('edit').onclick=()=>open('Kludgeworks-LevelEditor.html','_blank');
+$('lf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const L=addCustom(JSON.parse(await f.text()));levelList();$('lmsg').textContent=`Added "${L.name}".`}catch(x){$('lmsg').textContent='That file is not a valid level.'}};
 levelList();loadLevel(Math.min(store.get('level')||0,LEVELS.length-1));requestAnimationFrame(frame);
 </script>
 
