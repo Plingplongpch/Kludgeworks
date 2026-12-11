@@ -2,7 +2,7 @@
 <style>
 :root{color-scheme:dark;--panel:#0d0d10;--line:#26262c;--fg:#ececf1;--mute:#8a8a98;--btn:#18181d;--hi:#8b5cf6}
 *{box-sizing:border-box}body{margin:0;height:100vh;display:grid;grid-template-columns:150px 1fr 270px;background:#000;color:var(--fg);font:14px system-ui,sans-serif}
-aside{background:var(--panel);padding:10px;overflow:auto}#l{border-right:1px solid var(--line)}#r{border-left:1px solid var(--line)}
+aside{background:var(--panel);padding:10px;overflow:auto}#l{border-right:1px solid var(--line)}#bans{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px}#bans label{display:flex;align-items:center;margin:0;color:var(--fg);font-size:13px}#banbtns{display:flex;gap:4px}#banbtns button{padding:4px 6px;font-size:12px;text-align:center}#r{border-left:1px solid var(--line)}
 button,select,input,textarea{font:inherit;color:inherit;background:var(--btn);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%;margin:0 0 6px}
 button{cursor:pointer;text-align:left}button.on{background:var(--hi)}input[type=checkbox]{width:auto;margin-right:6px}
 label{display:block;color:var(--mute);font-size:12px;margin:6px 0 2px}h2{font-size:12px;color:var(--mute);margin:10px 0 6px;text-transform:uppercase}
@@ -14,12 +14,13 @@ canvas{width:100%;height:100%;display:block}small{color:var(--mute)}
 <label>Name</label><input id="name"><label>Environment</label><select id="env"></select>
 <label>Briefing</label><textarea id="brief" rows="3"></textarea><label>Tip</label><textarea id="tip" rows="2"></textarea>
 <label>Budget (empty = none)</label><input id="budget" type="number" min="0"><label>Gravity (empty = normal, 9.8)</label><input id="g" type="number" min="0" step="0.1">
-<label>Banned parts</label><select id="ban"><option value="">Default for environment</option><option value="none">Nothing banned</option><option value="air">Rockets, balloons, wings, fins, propellers, water screws</option></select>
+<label>Banned parts</label><select id="ban"><option value="">Default for environment</option><option value="custom">Choose parts below</option></select><div id="bans" hidden></div><div id="banbtns" hidden><button id="ball">Ban all</button><button id="bnone">Ban none</button><button id="bair">Air and water parts</button></div>
 <label><input type="checkbox" id="dark">Dark (only lamps light the way)</label>
 <h2>File</h2><button id="dl">Download level file</button><button id="copy">Copy JSON</button><button id="load">Load level file</button><input type="file" id="file" accept=".json,application/json" hidden>
 <small>Y is down: ground is at 0, up is negative. In Kludgeworks, open Levels and press Load custom level. Polygons are made convex. Enter finishes a polygon, Esc cancels it.</small></aside>
 <script>
 const $=id=>document.getElementById(id),cv=$('cv'),ctx=cv.getContext('2d');
+const PARTS=[["beam", "Beam"], ["plate", "Plate"], ["wedge", "Wedge"], ["triangle", "Triangle"], ["hull", "Hull"], ["hexagon", "Hexagon"], ["arch", "Half-round"], ["float", "Float"], ["wheel", "Wheel"], ["ball", "Roller"], ["tread", "Grip wheel"], ["weight", "Weight"], ["bumper", "Bumper"], ["motor", "Motor"], ["servo", "Servo"], ["prop", "Propeller"], ["screw", "Water screw"], ["rocket", "Rocket"], ["balloon", "Balloon"], ["fin", "Fin"], ["wing", "Wing"], ["magnet", "Magnet"], ["battery", "Battery"], ["switch", "Switch"], ["button", "Button"], ["timer", "Timer"], ["breaker", "Breaker"], ["delay", "Delay"], ["wet", "Water sensor"], ["tilt", "Tilt sensor"], ["lamp", "Lamp"]],AIR=['rocket','balloon','wing','fin','prop','screw'];
 const box=(a,b,c,d)=>[[a,c],[b,c],[b,d],[a,d]],ENVS=['Land','Cave','Space','Water','Air','Stress','Mechanism','Free'];
 const blank=()=>({name:'My level',env:'Land',brief:'Reach the green zone.',tip:'',budget:600,build:[-4,-4.5,8,4.5],terrain:[box(-30,70,0,6),box(-31,-30,-20,6),box(70,71,-20,6)],water:[],cargo:[],flags:[],goal:[50,-3,5,3]});
 let L;try{L=JSON.parse(localStorage.getItem('kw_editor'))}catch(e){}if(!L||!L.terrain)L=blank();
@@ -28,11 +29,14 @@ const TOOLS=[['pan','Pan'],['ground','Ground box'],['poly','Polygon'],['water','
 for(const[t,n]of TOOLS){const b=document.createElement('button');b.textContent=n;b.dataset.t=t;b.onclick=()=>{tool=t;pts=[];mark()};$('tools').append(b)}
 const mark=()=>{for(const b of $('tools').children)b.classList.toggle('on',b.dataset.t===tool);draw()};
 ENVS.forEach(e=>$('env').add(new Option(e)));
+for(const[k,n]of PARTS){const l=document.createElement('label');l.innerHTML=`<input type="checkbox" value="${k}">${n}`;l.firstChild.onchange=()=>mut(readUI);$('bans').append(l)}
+const setBans=a=>{$('ban').value='custom';for(const c of $('bans').querySelectorAll('input'))c.checked=a.includes(c.value);mut(readUI)};
+$('ball').onclick=()=>setBans(PARTS.map(p=>p[0]));$('bnone').onclick=()=>setBans([]);$('bair').onclick=()=>setBans(AIR);
 function save(){try{localStorage.setItem('kw_editor',JSON.stringify(L))}catch(e){}}
 function mut(f){hist.push(JSON.stringify(L));if(hist.length>80)hist.shift();f();save();setUI();draw()}
-function setUI(){$('name').value=L.name||'';$('env').value=L.env||'Land';$('brief').value=L.brief||'';$('tip').value=L.tip||'';$('budget').value=L.budget??'';$('g').value=L.g??'';$('dark').checked=!!L.dark;$('ban').value=!L.ban?'':L.ban.length?'air':'none'}
+function setUI(){$('name').value=L.name||'';$('env').value=L.env||'Land';$('brief').value=L.brief||'';$('tip').value=L.tip||'';$('budget').value=L.budget??'';$('g').value=L.g??'';$('dark').checked=!!L.dark;$('ban').value=L.ban?'custom':'';for(const c of $('bans').querySelectorAll('input'))c.checked=!!L.ban&&L.ban.includes(c.value);$('bans').hidden=$('banbtns').hidden=!L.ban}
 function readUI(){L.name=$('name').value;L.env=$('env').value;L.brief=$('brief').value;L.tip=$('tip').value;const b=parseFloat($('budget').value);L.budget=b>0?b:null;const g=parseFloat($('g').value);if(g>=0)L.g=g;else delete L.g;
- if($('dark').checked)L.dark=1;else delete L.dark;const v=$('ban').value;if(!v)delete L.ban;else L.ban=v==='none'?[]:['rocket','balloon','wing','fin','prop','screw']}
+ if($('dark').checked)L.dark=1;else delete L.dark;if($('ban').value==='custom')L.ban=[...$('bans').querySelectorAll('input:checked')].map(c=>c.value);else delete L.ban}
 for(const i of['name','env','brief','tip','budget','g','dark','ban'])$(i).onchange=()=>mut(readUI);
 $('undo').onclick=()=>{if(hist.length){L=JSON.parse(hist.pop());save();setUI();draw()}};
 $('new').onclick=()=>{if(confirm('Start a new level? The current one is lost unless you downloaded it.'))mut(()=>{L=blank()})};
