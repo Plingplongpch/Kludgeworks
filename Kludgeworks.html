@@ -6,8 +6,7 @@
 :root{color-scheme:dark;--bg:#000;--panel:#0d0d10;--line:#26262c;--fg:#ececf1;--mute:#8a8a98;--hi:#8b5cf6;--btn:#18181d;--go:#5bd08a;--bad:#ff6b5e;--f:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--d:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
 html,body{height:100%;-webkit-text-size-adjust:100%}
 #settings{position:fixed;inset:0;z-index:20;overflow:auto;background:#000c;padding:16px}#settings[hidden]{display:none}#settings>div{max-width:380px;margin:auto;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:14px 16px}#settings h1{font-size:18px;margin-bottom:10px}#settings label{color:var(--fg);justify-content:flex-start;margin-bottom:8px}#settings label input{width:auto}
-body.touch #parts button,body.touch #tools button{touch-action:pan-y}
-@media(orientation:portrait){body.touch #parts button,body.touch #tools button{touch-action:pan-x}}
+body.touch #parts button,body.touch #tools button{touch-action:none}
 body.no-brief #brief,body.no-tips #brief span,body.no-hints #insp p.mute,body.no-costs .grid button small{display:none}
 body{background:var(--bg);color:var(--fg);font:14px/1.4 var(--f);overflow:hidden}
 #app{position:fixed;top:0;left:0;right:0;height:var(--vh,100dvh);padding-bottom:env(safe-area-inset-bottom,0px);display:grid;grid-template:auto 1fr/176px minmax(0,1fr) 232px;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
@@ -618,13 +617,15 @@ let tdrag=null,tNoClick=false;const TOFF=56;
 const CON=['weld','latch','pin','slide','link','piston','rope','rod','spring','wire'];
 {const P=$('parts'),at=e=>{const r=cv.getBoundingClientRect();return[e.clientX-TOFF-r.left,e.clientY-TOFF-r.top]};
  for(const box of[$('parts'),$('tools')]){box.addEventListener('click',e=>{if(tNoClick){e.stopImmediatePropagation();e.preventDefault();tNoClick=false}},true);
- box.addEventListener('pointerdown',e=>{const b=e.target.closest('button'),tl=box.id==='tools';if(S.touch&&!world&&b&&!b.disabled&&(!tl||CON.includes(b.dataset.t)))tdrag={t:b.dataset.t,tool:tl,x:e.clientX,y:e.clientY,on:0}})}
+ box.addEventListener('pointerdown',e=>{const b=e.target.closest('button'),tl=box.id==='tools';if(S.touch&&!world&&b)tdrag={t:b.dataset.t,tool:tl,ok:!b.disabled&&(!tl||CON.includes(b.dataset.t)),box,x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,on:0,mode:0}})}
  addEventListener('pointermove',e=>{const d=tdrag;if(!d)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;
-  if(!d.on){if(Math.hypot(dx,dy)<12)return;const port=matchMedia('(orientation:portrait)').matches;if(port?!(dy<0&&-dy>Math.abs(dx)):!(dx>Math.abs(dy)))return;d.on=1;if(!d.tool){place=d.t;buttons()}}
+  const port=matchMedia('(orientation:portrait)').matches;
+  if(!d.mode){if(Math.hypot(dx,dy)<12)return;d.mode=d.ok&&(port?dy<0&&-dy>Math.abs(dx):dx>Math.abs(dy))?'drag':'scroll';if(d.mode==='drag'){d.on=1;if(!d.tool){place=d.t;buttons()}}}
+  if(d.mode==='scroll'){if(port)d.box.scrollLeft-=e.clientX-d.lx;else d.box.closest('aside').scrollTop-=e.clientY-d.ly;d.lx=e.clientX;d.ly=e.clientY;return}
   mouse=toW(...at(e))});
  addEventListener('pointercancel',()=>{if(tdrag&&tdrag.on){place=null;buttons()}tdrag=null});
- addEventListener('pointerup',e=>{const d=tdrag;tdrag=null;if(!d||!d.on)return;const r=cv.getBoundingClientRect();tNoClick=true;setTimeout(()=>tNoClick=false,150);
-  const p=at(e);if(p[0]+TOFF>=0&&p[0]+TOFF<=r.width&&p[1]+TOFF>=0&&p[1]+TOFF<=r.height){if(d.tool){if(tool!==d.t)setTool(d.t);connect([q(mouse[0],.1),q(mouse[1],.1)])}else{if(pending){pending=null;toast('Constraint cancelled.')}addPart(d.t,q(mouse[0],.1),q(mouse[1],.1))}}place=null;buttons()})}
+ addEventListener('pointerup',e=>{const d=tdrag;tdrag=null;if(d&&d.mode==='scroll'){tNoClick=true;setTimeout(()=>tNoClick=false,150)}if(!d||!d.on)return;const r=cv.getBoundingClientRect();tNoClick=true;setTimeout(()=>tNoClick=false,150);
+  const p=at(e);if(p[0]+TOFF>=0&&p[0]+TOFF<=r.width&&p[1]+TOFF>=0&&p[1]+TOFF<=r.height){if(d.tool){if(tool!==d.t)setTool(d.t);connect([q(mouse[0],.1),q(mouse[1],.1)]);if(!pending)setTool('select')}else{if(pending){pending=null;toast('Constraint cancelled.');setTool('select')}addPart(d.t,q(mouse[0],.1),q(mouse[1],.1))}}place=null;buttons()})}
 function toast(t){if(S.touch)t=t.replace('Now click the second part.','Now drag the other end out.').replace('Now click the','Now drag out the');if(!S.toasts&&/^(Now click|Click|Pick|Wires join|Wired|Pin it)/.test(t))return;const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,3500)}
 const state=()=>JSON.stringify(machine);
 function commit(before){if(before===state())return;undoS.push(before);if(undoS.length>80)undoS.shift();redoS=[];save()}
@@ -911,7 +912,7 @@ function draw(){const d=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;i
   for(const j of machine.joints){const[a,b]=jointPos(j),A=byId(j.a);if(j.pwr&&byId(j.pwr)){const P=byId(j.pwr);drawJoint('wire',[P.x,P.y],a,false,undefined,{})}if(j.latch){ctx.strokeStyle='#ffb627';ctx.lineWidth=.04;ctx.beginPath();ctx.arc(a[0],a[1],.17,0,7);ctx.stroke()}drawJoint(j.type,a,b,j===selJ,undefined,{axis:A.a+(j.ax||0)*Math.PI/180,winch:j.winch,len:j.type==='rope'?Math.hypot(b[0]-a[0],b[1]-a[1])*(j.slack||1):0,lim:j.lim?{lo:(j.lo??-45)*Math.PI/180,hi:(j.hi??45)*Math.PI/180}:null,base:byId(j.b).a-0})}
   if(pending&&byId(pending.p))drawJoint(tool,pending.at,mouse);
   for(const h of handles()){ctx.beginPath();ctx.arc(h.x,h.y,8*px,0,7);ctx.fillStyle=h.k==='rot'?'#8b5cf6':'#fff';ctx.fill();ctx.strokeStyle='#14202a';ctx.lineWidth=2*px;ctx.stroke()}
-  if(tdrag&&tdrag.on&&tdrag.tool&&pending&&tool===tdrag.t){ctx.strokeStyle='#a78bfa';ctx.lineWidth=1.5/cam.z;ctx.beginPath();ctx.arc(q(mouse[0],.1),q(mouse[1],.1),5/cam.z,0,7);ctx.stroke()}
+  if(tdrag&&tdrag.on&&tdrag.tool){ctx.strokeStyle='#a78bfa';ctx.lineWidth=1.5/cam.z;ctx.beginPath();ctx.arc(q(mouse[0],.1),q(mouse[1],.1),5/cam.z,0,7);ctx.stroke()}
   if(place){ctx.globalAlpha=.5;const g={...DEF[place],type:place};drawPart(g,q(mouse[0],.1),q(mouse[1],.1),0);ctx.globalAlpha=1;if(tdrag&&tdrag.on){ctx.strokeStyle='#a78bfa';ctx.lineWidth=2/cam.z;ctx.beginPath();ctx.arc(q(mouse[0],.1),q(mouse[1],.1),.5,0,7);ctx.stroke()}}
   if(drag&&drag.mode==='box'){ctx.fillStyle='#ffffff1c';ctx.fillRect(drag.s[0],drag.s[1],mouse[0]-drag.s[0],mouse[1]-drag.s[1]);ctx.strokeStyle='#fff';ctx.lineWidth=px;ctx.strokeRect(drag.s[0],drag.s[1],mouse[0]-drag.s[0],mouse[1]-drag.s[1])}
  }
