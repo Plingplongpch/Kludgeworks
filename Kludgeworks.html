@@ -10,7 +10,7 @@ body.touch #parts button,body.touch #tools button{touch-action:pan-y}
 @media(orientation:portrait){body.touch #parts button,body.touch #tools button{touch-action:pan-x}}
 body.no-brief #brief,body.no-tips #brief span,body.no-hints #insp p.mute,body.no-costs .grid button small{display:none}
 body{background:var(--bg);color:var(--fg);font:14px/1.4 var(--f);overflow:hidden}
-#app{position:fixed;inset:0;padding-bottom:env(safe-area-inset-bottom,0px);display:grid;grid-template:auto 1fr/176px minmax(0,1fr) 232px;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+#app{position:fixed;top:0;left:0;right:0;height:var(--vh,100dvh);padding-bottom:env(safe-area-inset-bottom,0px);display:grid;grid-template:auto 1fr/176px minmax(0,1fr) 232px;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
 #menu{position:fixed;inset:0;z-index:10;overflow:auto;background:var(--bg);padding:32px 16px}#menu[hidden]{display:none}#menu h1{color:var(--fg);text-transform:none;letter-spacing:0}#menu>div{max-width:440px;margin:auto}
 #menu .row{display:flex;gap:6px}#menu .row button{flex:1;padding:8px 12px}#list{list-style:none;padding:0}#list button{display:flex;justify-content:space-between;width:100%;margin-bottom:4px;padding:8px 12px;text-align:left}#list button:disabled{opacity:.4;cursor:default}
 header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--line)}
@@ -624,7 +624,7 @@ const CON=['weld','latch','pin','slide','link','piston','rope','rod','spring','w
   mouse=toW(...at(e))});
  addEventListener('pointercancel',()=>{if(tdrag&&tdrag.on){place=null;buttons()}tdrag=null});
  addEventListener('pointerup',e=>{const d=tdrag;tdrag=null;if(!d||!d.on)return;const r=cv.getBoundingClientRect();tNoClick=true;setTimeout(()=>tNoClick=false,150);
-  const p=at(e);if(p[0]+TOFF>=0&&p[0]+TOFF<=r.width&&p[1]+TOFF>=0&&p[1]+TOFF<=r.height){if(d.tool){if(tool!==d.t)setTool(d.t);connect(mouse)}else{if(pending){pending=null;toast('Constraint cancelled.')}addPart(d.t,q(mouse[0],.1),q(mouse[1],.1))}}place=null;buttons()})}
+  const p=at(e);if(p[0]+TOFF>=0&&p[0]+TOFF<=r.width&&p[1]+TOFF>=0&&p[1]+TOFF<=r.height){if(d.tool){if(tool!==d.t)setTool(d.t);connect([q(mouse[0],.1),q(mouse[1],.1)])}else{if(pending){pending=null;toast('Constraint cancelled.')}addPart(d.t,q(mouse[0],.1),q(mouse[1],.1))}}place=null;buttons()})}
 function toast(t){if(S.touch)t=t.replace('Now click the second part.','Now drag the other end out.').replace('Now click the','Now drag out the');if(!S.toasts&&/^(Now click|Click|Pick|Wires join|Wired|Pin it)/.test(t))return;const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,3500)}
 const state=()=>JSON.stringify(machine);
 function commit(before){if(before===state())return;undoS.push(before);if(undoS.length>80)undoS.shift();redoS=[];save()}
@@ -911,7 +911,7 @@ function draw(){const d=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;i
   for(const j of machine.joints){const[a,b]=jointPos(j),A=byId(j.a);if(j.pwr&&byId(j.pwr)){const P=byId(j.pwr);drawJoint('wire',[P.x,P.y],a,false,undefined,{})}if(j.latch){ctx.strokeStyle='#ffb627';ctx.lineWidth=.04;ctx.beginPath();ctx.arc(a[0],a[1],.17,0,7);ctx.stroke()}drawJoint(j.type,a,b,j===selJ,undefined,{axis:A.a+(j.ax||0)*Math.PI/180,winch:j.winch,len:j.type==='rope'?Math.hypot(b[0]-a[0],b[1]-a[1])*(j.slack||1):0,lim:j.lim?{lo:(j.lo??-45)*Math.PI/180,hi:(j.hi??45)*Math.PI/180}:null,base:byId(j.b).a-0})}
   if(pending&&byId(pending.p))drawJoint(tool,pending.at,mouse);
   for(const h of handles()){ctx.beginPath();ctx.arc(h.x,h.y,8*px,0,7);ctx.fillStyle=h.k==='rot'?'#8b5cf6':'#fff';ctx.fill();ctx.strokeStyle='#14202a';ctx.lineWidth=2*px;ctx.stroke()}
-  if(tdrag&&tdrag.on&&tdrag.tool){ctx.strokeStyle='#a78bfa';ctx.lineWidth=2/cam.z;ctx.beginPath();ctx.arc(mouse[0],mouse[1],9/cam.z,0,7);ctx.stroke()}
+  if(tdrag&&tdrag.on&&tdrag.tool&&pending&&tool===tdrag.t){ctx.strokeStyle='#a78bfa';ctx.lineWidth=1.5/cam.z;ctx.beginPath();ctx.arc(q(mouse[0],.1),q(mouse[1],.1),5/cam.z,0,7);ctx.stroke()}
   if(place){ctx.globalAlpha=.5;const g={...DEF[place],type:place};drawPart(g,q(mouse[0],.1),q(mouse[1],.1),0);ctx.globalAlpha=1;if(tdrag&&tdrag.on){ctx.strokeStyle='#a78bfa';ctx.lineWidth=2/cam.z;ctx.beginPath();ctx.arc(q(mouse[0],.1),q(mouse[1],.1),.5,0,7);ctx.stroke()}}
   if(drag&&drag.mode==='box'){ctx.fillStyle='#ffffff1c';ctx.fillRect(drag.s[0],drag.s[1],mouse[0]-drag.s[0],mouse[1]-drag.s[1]);ctx.strokeStyle='#fff';ctx.lineWidth=px;ctx.strokeRect(drag.s[0],drag.s[1],mouse[0]-drag.s[0],mouse[1]-drag.s[1])}
  }
@@ -958,6 +958,8 @@ function addCustom(raw){const L=cleanLevel(raw);LEVELS.push(L);customs.push(L);s
 for(const o of store.get('custom')||[])try{LEVELS.push(o);customs.push(o)}catch(e){}
 $('loadc').onclick=()=>$('lf').click();$('edit').onclick=()=>open('Kludgeworks-LevelEditor.html','_blank');
 $('lf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const L=addCustom(JSON.parse(await f.text()));levelList();$('lmsg').textContent=`Added "${L.name}".`}catch(x){$('lmsg').textContent='That file is not a valid level.'}};
+const setVh=()=>{document.documentElement.style.setProperty('--vh',(visualViewport?visualViewport.height:innerHeight)+'px');scrollTo(0,0)};
+setVh();addEventListener('resize',setVh);addEventListener('orientationchange',()=>setTimeout(setVh,200));if(visualViewport)visualViewport.addEventListener('resize',setVh);
 var S=Object.assign({touch:matchMedia('(pointer:coarse)').matches?1:0,toggle:0,brief:1,tips:1,hints:1,costs:1,toasts:1,labels:1},store.get('settings')||{});
 function applySet(){for(const[k]of SET)document.body.classList.toggle(k==='touch'||k==='toggle'?k:'no-'+k,k==='touch'||k==='toggle'?!!S[k]:!S[k]);store.set('settings',S)}
 for(const[k,n]of SET){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=!!S[k];c.onchange=()=>{S[k]=c.checked?1:0;applySet()};l.append(c,n);$('sopts').append(l)}
