@@ -4,7 +4,9 @@
 <style>
 /* layout: header / parts+tools rail | canvas | inspector */
 :root{color-scheme:dark;--bg:#000;--panel:#0d0d10;--line:#26262c;--fg:#ececf1;--mute:#8a8a98;--hi:#8b5cf6;--btn:#18181d;--go:#5bd08a;--bad:#ff6b5e;--f:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--d:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
-html,body{height:100%;-webkit-text-size-adjust:100%}
+html,body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}input[type=text],input[type=number],textarea{-webkit-user-select:text;user-select:text}
+canvas,button,#parts,#tools{-webkit-touch-callout:none}
+html,body{height:100%;overscroll-behavior:none;-webkit-text-size-adjust:100%}
 #settings{position:fixed;inset:0;z-index:20;overflow:auto;background:#000c;padding:16px}#settings[hidden]{display:none}#settings>div{max-width:380px;margin:auto;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:14px 16px}#settings h1{font-size:18px;margin-bottom:10px}#settings label{color:var(--fg);justify-content:flex-start;margin-bottom:8px}#settings label input{width:auto}
 body.touch #parts button,body.touch #tools button{touch-action:none}
 body.no-brief #brief,body.no-tips #brief span,body.no-hints #insp p.mute,body.no-costs .grid button small{display:none}
@@ -20,7 +22,7 @@ button{cursor:pointer}button:hover{border-color:var(--mute)}button[aria-pressed=
 :focus-visible{outline:2px solid var(--hi);outline-offset:1px}
 #start{background:var(--go);border-color:var(--go);color:#062313;font:700 17px var(--d);text-transform:uppercase;letter-spacing:.08em;min-width:92px}
 #start.on{background:var(--bad);border-color:var(--bad)}
-aside{background:var(--panel);overflow:auto;padding:10px;min-height:0}
+aside{background:var(--panel);overflow:auto;overscroll-behavior:contain;padding:10px;min-height:0}
 #rail{border-right:1px solid var(--line)}#insp{border-left:1px solid var(--line)}
 h2{font:600 13px var(--d);text-transform:uppercase;letter-spacing:.12em;color:var(--mute);margin:4px 0 6px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:12px}
@@ -618,9 +620,10 @@ const CON=['weld','latch','pin','slide','link','piston','rope','rod','spring','w
 {const P=$('parts'),at=e=>{const r=cv.getBoundingClientRect();return[e.clientX-TOFF-r.left,e.clientY-TOFF-r.top]};
  for(const box of[$('parts'),$('tools')]){box.addEventListener('click',e=>{if(tNoClick){e.stopImmediatePropagation();e.preventDefault();tNoClick=false}},true);
  box.addEventListener('pointerdown',e=>{const b=e.target.closest('button'),tl=box.id==='tools';if(S.touch&&!world&&b)tdrag={t:b.dataset.t,tool:tl,ok:!b.disabled&&(!tl||CON.includes(b.dataset.t)),box,x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,on:0,mode:0}})}
+ addEventListener('touchmove',e=>{if(tdrag&&tdrag.mode!=='scroll'||tdrag&&!tdrag.mode)e.preventDefault()},{passive:false});
  addEventListener('pointermove',e=>{const d=tdrag;if(!d)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;
   const port=matchMedia('(orientation:portrait)').matches;
-  if(!d.mode){if(Math.hypot(dx,dy)<12)return;d.mode=d.ok&&(port?dy<0&&-dy>Math.abs(dx):dx>Math.abs(dy))?'drag':'scroll';if(d.mode==='drag'){d.on=1;if(!d.tool){place=d.t;buttons()}}}
+  if(!d.mode){if(Math.hypot(dx,dy)<12)return;d.mode=d.ok&&(port?dy<0&&-dy>Math.abs(dx):dx>Math.abs(dy))?'drag':'scroll';if(d.mode==='drag'){d.on=1;if(!d.tool)place=d.t;buttons()}}
   if(d.mode==='scroll'){if(port)d.box.scrollLeft-=e.clientX-d.lx;else d.box.closest('aside').scrollTop-=e.clientY-d.ly;d.lx=e.clientX;d.ly=e.clientY;return}
   mouse=toW(...at(e))});
  addEventListener('pointercancel',()=>{if(tdrag&&tdrag.on){place=null;buttons()}tdrag=null});
@@ -969,4 +972,4 @@ $('brief').onclick=()=>$('brief').classList.toggle('open');applySet();
 levelList();loadLevel(Math.min(store.get('level')||0,LEVELS.length-1));requestAnimationFrame(frame);
 </script>
 
-</body></html>
+<script>addEventListener('contextmenu',e=>e.preventDefault());addEventListener('selectstart',e=>{if(!e.target.closest||!e.target.closest('input,textarea'))e.preventDefault()})</script></body></html>
