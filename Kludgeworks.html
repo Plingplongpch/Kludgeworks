@@ -1,10 +1,12 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Kludgeworks</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* layout: header / parts+tools rail | canvas | inspector */
 :root{color-scheme:dark;--bg:#000;--panel:#0d0d10;--line:#26262c;--fg:#ececf1;--mute:#8a8a98;--hi:#8b5cf6;--btn:#18181d;--go:#5bd08a;--bad:#ff6b5e;--f:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--d:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
-html,body{height:100%}
+html,body{height:100%;-webkit-text-size-adjust:100%}
+#settings{position:fixed;inset:0;z-index:20;overflow:auto;background:#000c;padding:16px}#settings[hidden]{display:none}#settings>div{max-width:380px;margin:auto;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:14px 16px}#settings h1{font-size:18px;margin-bottom:10px}#settings label{color:var(--fg);justify-content:flex-start;margin-bottom:8px}#settings label input{width:auto}
+body.no-brief #brief,body.no-tips #brief span,body.no-hints #insp p.mute,body.no-costs .grid button small{display:none}
 body{background:var(--bg);color:var(--fg);font:14px/1.4 var(--f);overflow:hidden}
 #app{height:100%;display:grid;grid-template:auto 1fr/176px minmax(0,1fr) 232px;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
 #menu{position:fixed;inset:0;z-index:10;overflow:auto;background:var(--bg);padding:32px 16px}#menu[hidden]{display:none}#menu h1{color:var(--fg);text-transform:none;letter-spacing:0}#menu>div{max-width:440px;margin:auto}
@@ -39,7 +41,7 @@ label input,label select{width:106px;color:var(--fg)}
 .grid button small{display:block;color:var(--mute);font-size:11px;line-height:1.1}.grid button[aria-pressed=true] small{color:#e4d9ff}
 .grid button:disabled{opacity:.3;cursor:not-allowed;text-decoration:line-through}
 p{margin:0 0 10px}.mute{color:var(--mute)}
-@media(max-width:760px){
+@media(max-width:760px) and (orientation:portrait){
  #app{grid-template:auto minmax(0,1fr) auto auto/minmax(0,1fr)}
  header{padding-block:6px}#brief{flex-basis:100%;order:9;font-size:12px}#cost{min-width:100px}h1{font-size:17px}
  main{grid-row:2}
@@ -50,13 +52,29 @@ p{margin:0 0 10px}.mute{color:var(--mute)}
  #insp{grid-row:4;border:0;border-top:1px solid var(--line);max-height:24vh}
  .run #rail,.run #insp{display:none}
 }
+@media(max-height:520px) and (orientation:landscape){
+ body{font-size:12px}
+ #app{grid-template:auto minmax(0,1fr)/128px minmax(0,1fr) 156px}
+ header{gap:4px 6px;padding:4px max(8px,env(safe-area-inset-right,0px)) 4px max(8px,env(safe-area-inset-left,0px))}
+ button,select,input{padding:3px 7px;font-size:12px}
+ #start{font-size:14px;min-width:68px}#cost{font-size:12px;min-width:84px}
+ #brief{flex-basis:100%;order:9;font-size:11px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#brief.open{white-space:normal}
+ aside{padding:6px}h2{font-size:11px;margin:2px 0 4px}
+ .grid{gap:3px;margin-bottom:8px}.grid button{padding:4px 2px;font-size:11px}.grid button small{font-size:10px}
+ #pad{left:6px;right:6px;bottom:6px;gap:5px}#pad button{min-width:50px;min-height:38px;padding:2px 6px}
+ #hud{left:6px;top:6px;padding:3px 7px}#toast{font-size:12px;padding:5px 9px}
+ label{font-size:11px;margin-bottom:4px}label input,label select{width:70px}.row{margin:4px 0 8px}
+ #win,#fail{padding:10px 16px}#win strong,#fail strong{font-size:22px}
+ #menu,#settings{padding:12px}
+}
 </style>
 <div id="app">
-<div id="menu"><div><h1>Kludgeworks</h1><ol id="list"></ol><div class="row"><button id="loadc">Load custom level</button><button id="edit">Level editor</button></div><input type="file" id="lf" accept=".json,application/json" hidden><p class="mute" id="lmsg"></p></div></div>
+<div id="menu"><div><h1>Kludgeworks</h1><ol id="list"></ol><div class="row"><button id="loadc">Load custom level</button><button id="edit">Level editor</button><button id="mset">Settings</button></div><input type="file" id="lf" accept=".json,application/json" hidden><p class="mute" id="lmsg"></p></div></div>
+<div id="settings" hidden><div><h1>Settings</h1><div id="sopts"></div><button id="sclose">Close</button></div></div>
 <header><button id="open">Levels</button><strong id="lname"></strong>
 <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
 <button id="snap" aria-pressed="true" title="Snap to 0.1 m and 15°">Snap</button>
-<button id="ex">Load example</button><button id="clear">Clear</button>
+<button id="ex">Load example</button><button id="clear">Clear</button><button id="gear" title="Settings" aria-label="Settings">⚙</button>
 <div id="cost"><span id="costv"></span><i><b id="costbar"></b></i></div><button id="start">Start</button><div id="brief"></div></header>
 <aside id="rail"><div class="lock"><h2>Tools</h2><div class="grid" id="tools"></div><h2>Parts</h2><div class="grid" id="parts"></div></div></aside>
 <main><canvas id="cv" aria-label="Building area"></canvas><div id="toast" hidden></div><div id="hud" hidden><span id="hudn"></span><em>stress <u></u></em></div><div id="fail" hidden><strong>Machine failed</strong><span id="failmsg"></span><div class="row" style="justify-content:center;margin-bottom:0"><button id="retry">Back to building</button></div></div><div id="pad"></div>
@@ -582,6 +600,7 @@ function example(id){
 const LIFT=640,LIFT_CLIFF=520;
 // ---------- editor + rendering ----------
 const $=id=>document.getElementById(id),cv=$('cv'),ctx=cv.getContext('2d');
+const SET=[['brief','Level briefing'],['tips','Level tips'],['hints','Explanations in the inspector'],['costs','Part prices on buttons'],['toasts','Pop-up hints while building'],['labels','Labels on the canvas (goal, build area)']];
 const store={get(k){try{return JSON.parse(localStorage.getItem('kw_'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('kw_'+k,JSON.stringify(v))}catch(e){}}};
 let li=0,level,machine,world=null,sel=[],selJ=null,tool='select',place=null,pending=null,drag=null,snap=true,undoS=[],redoS=[],mouse=[0,0],clipb=[],cam={x:0,y:-2,z:60},buildCam,acc=0,last=0,toastT,uid=1;
 const done=store.get('done')||{},best=store.get('best')||{};let fx=[],lostShown=false;
@@ -592,7 +611,7 @@ const q=(v,s)=>snap?Math.round(v/s)*s:v;
 const banned=t=>(level.ban||BAN[level.env]||[]).includes(t);
 const byId=id=>machine.parts.find(p=>p.id===id);
 const newId=p=>p+Date.now().toString(36)+(uid++);
-function toast(t){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,3500)}
+function toast(t){if(!S.toasts&&/^(Now click|Click|Pick|Wires join|Wired|Pin it)/.test(t))return;const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,3500)}
 const state=()=>JSON.stringify(machine);
 function commit(before){if(before===state())return;undoS.push(before);if(undoS.length>80)undoS.shift();redoS=[];save()}
 function edit(fn){if(world)return;const b=state();fn();machine.parts.forEach(p=>{if(p.type==='motor'||p.type==='servo')limitMotor(p)});commit(b);inspector()}
@@ -858,13 +877,13 @@ function draw(){const d=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;i
  ctx.setTransform(d,0,0,d,0,0);ctx.fillStyle=world?'#9fcbe3':'#101014';ctx.fillRect(0,0,W,H);
  ctx.translate(W/2,H/2);ctx.scale(cam.z,cam.z);ctx.translate(-cam.x,-cam.y);const px=1/cam.z,[x0,y0]=toW(0,0),[x1,y1]=toW(W,H);
  if(!world){ctx.lineWidth=px;ctx.strokeStyle='#ffffff17';ctx.beginPath();const s=cam.z<35?1:.5;for(let x=Math.floor(x0);x<x1;x+=s){ctx.moveTo(x,y0);ctx.lineTo(x,y1)}for(let y=Math.floor(y0);y<y1;y+=s){ctx.moveTo(x0,y);ctx.lineTo(x1,y)}ctx.stroke()}
- const zone=(z,c,label)=>{ctx.fillStyle=c+'33';ctx.fillRect(...z);ctx.strokeStyle=c;ctx.lineWidth=2*px;ctx.strokeRect(...z);ctx.fillStyle=world?'#14202a':'#fff';ctx.font=`600 ${14*px}px system-ui,sans-serif`;ctx.fillText(label,z[0]+6*px,z[1]+17*px)};
+ const zone=(z,c,label)=>{ctx.fillStyle=c+'33';ctx.fillRect(...z);ctx.strokeStyle=c;ctx.lineWidth=2*px;ctx.strokeRect(...z);ctx.fillStyle=world?'#14202a':'#fff';ctx.font=`600 ${14*px}px system-ui,sans-serif`;S.labels&&ctx.fillText(label,z[0]+6*px,z[1]+17*px)};
  if(level.goal)zone(level.goal,level.cargoGoal?'#2f7dff':'#1fbf63',level.cargoGoal?'Bring Driver and crate here':'Goal');
  else if(level.cargoGoal)zone(level.cargoGoal,'#2f7dff','Crate goes here');
  for(const poly of level.terrain){ctx.beginPath();poly.forEach((v,i)=>i?ctx.lineTo(...v):ctx.moveTo(...v));ctx.closePath();ctx.fillStyle=level.env==='Space'?'#5c5f66':'#59664a';ctx.fill();ctx.strokeStyle=level.env==='Space'?'#a4a7b0':'#8fae5c';ctx.lineWidth=3*px;if(poly.surf){ctx.beginPath();ctx.moveTo(...poly[0]);ctx.lineTo(...poly[1])}ctx.stroke()}
  foliage(x0,x1);
  (level.flags||[]).forEach(([x,y],i)=>{const hit=world?.got?.has(i);ctx.strokeStyle='#14202a';ctx.lineWidth=2*px;ctx.beginPath();ctx.moveTo(x,y+.45);ctx.lineTo(x,y-.45);ctx.stroke();ctx.fillStyle=hit?'#1fbf63':'#ffb627';ctx.beginPath();ctx.moveTo(x,y-.45);ctx.lineTo(x+.55,y-.25);ctx.lineTo(x,y-.05);ctx.fill();ctx.stroke()});
- if(!world){const b=level.build;ctx.setLineDash([9*px,6*px]);ctx.strokeStyle='#8b5cf6';ctx.lineWidth=2*px;ctx.strokeRect(...b);ctx.setLineDash([]);ctx.fillStyle='#a78bfa';ctx.font=`600 ${13*px}px system-ui,sans-serif`;ctx.fillText('Build area',b[0]+6*px,b[1]-6*px)}
+ if(!world){const b=level.build;ctx.setLineDash([9*px,6*px]);ctx.strokeStyle='#8b5cf6';ctx.lineWidth=2*px;ctx.strokeRect(...b);ctx.setLineDash([]);ctx.fillStyle='#a78bfa';ctx.font=`600 ${13*px}px system-ui,sans-serif`;S.labels&&ctx.fillText('Build area',b[0]+6*px,b[1]-6*px)}
  if(world){
   for(const s of world.shapes)if(!s.static){const prop=world.props.find(q=>q.s===s),mag=world.magnets.find(m=>m.s===s),mo=world.motors.find(m=>m.s===s),rk=world.rockets.find(r=>r.s===s);
    drawPart(s.part,s.x,s.y,s.a,{ang:prop?prop.angle:mo?(mo.p.type==='servo'?mo.rel:0):0,speed:prop&&prop.spin,on:mag?mag.on:rk&&rk.on,ratio:s.part.type==='cargo'&&s.part.mat!=='glass'?0:s.ratio,lit:s.part.type==='lamp'?world.lampOn(s):world.powered.has(s.id),sw:!!world.keys['S'+s.id]})}
@@ -924,6 +943,11 @@ function addCustom(raw){const L=cleanLevel(raw);LEVELS.push(L);customs.push(L);s
 for(const o of store.get('custom')||[])try{LEVELS.push(o);customs.push(o)}catch(e){}
 $('loadc').onclick=()=>$('lf').click();$('edit').onclick=()=>open('Kludgeworks-LevelEditor.html','_blank');
 $('lf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const L=addCustom(JSON.parse(await f.text()));levelList();$('lmsg').textContent=`Added "${L.name}".`}catch(x){$('lmsg').textContent='That file is not a valid level.'}};
+var S=Object.assign({brief:1,tips:1,hints:1,costs:1,toasts:1,labels:1},store.get('settings')||{});
+function applySet(){for(const[k]of SET)document.body.classList.toggle('no-'+k,!S[k]);store.set('settings',S)}
+for(const[k,n]of SET){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=!!S[k];c.onchange=()=>{S[k]=c.checked?1:0;applySet()};l.append(c,n);$('sopts').append(l)}
+const openSet=()=>{$('settings').hidden=false};$('gear').onclick=e=>{e.target.blur();openSet()};$('mset').onclick=openSet;$('sclose').onclick=()=>{$('settings').hidden=true};
+$('brief').onclick=()=>$('brief').classList.toggle('open');applySet();
 levelList();loadLevel(Math.min(store.get('level')||0,LEVELS.length-1));requestAnimationFrame(frame);
 </script>
 
